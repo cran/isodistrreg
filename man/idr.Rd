@@ -4,15 +4,29 @@
 \alias{idr}
 \title{Fit IDR to training data}
 \usage{
-idr(y, X, groups = setNames(rep(1, ncol(X)), colnames(X)), orders =
-  c("comp" = 1), stoch = "sd", pars = osqpSettings(verbose = FALSE, eps_abs =
-  1e-5, eps_rel = 1e-5, max_iter = 10000L), progress = TRUE)
+idr(y, X, y_observed = NULL, weights = NULL, decreasing = FALSE,
+  groups = setNames(rep(1, ncol(X)), colnames(X)), orders = c("comp" = 1),
+  stoch = "sd", pars = list(verbose = FALSE, eps_abs = 1e-5,
+  eps_rel = 1e-5, max_iter = 10000L), progress = TRUE)
 }
 \arguments{
 \item{y}{numeric vector (the response variable).}
 
 \item{X}{data frame of numeric or ordered factor variables (the regression
 covariates).}
+
+\item{y_observed}{vector of indicators (TRUE or 1 for observed, FALSE or 0
+for right-censored). At least one observation must be uncensored. Default
+is all observed (\code{rep(TRUE, length(y))}).}
+
+\item{weights}{vector of finite, non-negative weights (same length as y),
+at least one of which must be positive; observations with zero weight are
+dropped from the fit. Default is all weights equal to one. Weights are
+processed in single precision; it is up to the caller to avoid extreme
+imbalance (as a rule of thumb, no weight below ~1e-7 of the total weight).}
+
+\item{decreasing}{boolean indicating whether \code{y} decreases with \code{X}
+(by default, it increases with \code{X}).}
 
 \item{groups}{named vector of length \code{ncol(X)} denoting groups of
 variables that are to be ordered with the same order (see 'Details'). Only
@@ -33,49 +47,47 @@ variables, but not with ordered factors.}
 hazard rate order (experimental).}
 
 \item{pars}{parameters for quadratic programming optimization (only relevant
-if \code{X} has more than one column), set using
-\code{\link[osqp]{osqpSettings}}.}
+if \code{X} has more than one column), a list with options "verbose" T / F
+(verbosity of solver), "eps_abs" positive float, "eps_rel" positive float,
+"max_iter" positive integer.}
 
-\item{progress}{display progressbar (\code{TRUE}, \code{FALSE} or \code{1},
-\code{0})?}
+\item{progress}{display a progress bar while fitting (\code{TRUE},
+\code{FALSE} or \code{1}, \code{0}). Default is \code{TRUE}; the bar is
+written to stderr and is best viewed in an interactive R session.}
 }
 \value{
 An object of class \code{"idrfit"} containing the following
   components:
 
-  \item{\code{X}}{data frame of all distinct covariate combinations used for
-  the fit.}
+  \item{\code{X}}{the training covariates as provided, one row per
+  observation (in input order, including duplicated rows).}
 
-  \item{\code{y}}{list of all observed responses in the training data for
-  given covariate combinations in \code{X}.}
+  \item{\code{y}}{numeric vector of the training responses.}
 
   \item{\code{cdf}}{matrix containing the estimated CDFs, one CDF per row,
-  evaluated at \code{thresholds} (see next point). The CDF in the \code{i}th
-  row corredponds to the estimated conditional distribution of the response
-  given the covariates values in \code{X[i,]}.}
+  evaluated at \code{response_unique} (see next point). The CDF in the
+  \code{i}th row corresponds to the estimated conditional distribution of the
+  response given the covariates values in \code{X[i,]}.}
 
-  \item{\code{thresholds}}{the thresholds at which the CDFs in \code{cdf} are
-  evaluated. The entries in \code{cdf[,j]} are the conditional CDFs evaluated
-  at \code{thresholds[j]}.}
+  \item{\code{weights}}{the observation weights as provided (\code{NULL} if
+  none were given).}
+
+  \item{\code{response_unique}}{the thresholds at which the CDFs in
+  \code{cdf} are evaluated. The entries in \code{cdf[,j]} are the conditional
+  CDFs evaluated at \code{response_unique[j]}.}
 
   \item{\code{groups}, \code{orders}}{ the groups and orders used for
   estimation.}
 
-  \item{\code{diagnostic}}{list giving a bound on the precision of the CDF
-  estimation (the maximal downwards-step in the CDF that has been detected)
-  and the fraction of CDF estimations that were stopped at the iteration
-  limit \code{max_iter}. Decrease the parameters \code{eps_abs} and/or
-  \code{eps_rel} or increase \code{max_iter} in \code{pars} to improve the
-  precision. See \code{\link[osqp]{osqpSettings}} for more optimization
-  parameters.}
-
-  \item{\code{indices}}{ the row indices of the covariates in \code{X} in the
-  original training dataset (used for in-sample predictions with
-  \code{\link{predict.idrfit}}).}
-
-  \item{\code{constraints}}{ (in multivariate IDR, \code{NULL} otherwise)
-  matrices giving the order constraints for optimization. Used in
-  \code{\link{predict.idrfit}}.}
+  \item{\code{diagnostic}}{diagnostics of the CDF estimation. For univariate
+  fits (total order) this is \code{list(epsilon = )}, a bound on the
+  precision of the CDF estimation (the maximal downwards-step in the CDF
+  that has been detected). For multivariate fits (partial order) this is
+  \code{list(precision = , convergence_fraction = )}, where
+  \code{convergence_fraction} is the fraction of CDF estimations that
+  converged before hitting the iteration limit \code{max_iter}. Decrease the
+  parameters \code{eps_abs} and/or \code{eps_rel} or increase
+  \code{max_iter} in \code{pars} to improve the precision.}
 }
 \description{
 Fits isotonic distributional regression (IDR) to a training
@@ -94,10 +106,9 @@ This function computes the isotonic distributional regression (IDR)
 
   The conditional CDFs are estimated at each threshold in \code{unique(y)}.
   This is the set where the CDFs may have jumps. If \code{X} contains more
-  than one variable, the CDFs are estimated by calling
-  \code{\link[osqp]{solve_osqp}} from the package \pkg{osqp}
-  \code{length(unique(y))} times. This might take a while if the training
-  dataset is large.
+  than one variable, the CDFs are estimated by solving
+  \code{length(unique(y))} quadratic programs using osqp. This might take a
+  while if the training dataset is large.
 
   Use the argument \code{groups} to group \emph{exchangeable} covariates.
   Exchangeable covariates are indistinguishable except from the order in
@@ -128,6 +139,10 @@ The function \code{idr} is only intended for fitting IDR model for a
   training dataset and storing the results for further processing, but not
   for prediction or evaluation, which is done using the output of
   \code{\link{predict.idrfit}}.
+
+  The fitted object contains an external pointer to memory managed by the
+  internal Rust library. It is only valid within the R session that created
+  it: fits saved with \code{saveRDS} cannot be restored in a new session.
 }
 \examples{
 data("rain")
@@ -149,24 +164,20 @@ fit <- idr(y = y, X = X, orders = orders, groups = groups)
 fit
 }
 \references{
-Henzi, A., Moesching, A., & Duembgen, L. (2020). Accelerating the
-pool-adjacent-violators algorithm for isotonic distributional regression.
-arXiv preprint arXiv:2006.05527.
+Henzi, A., Moesching, A. & Duembgen, L. Accelerating the
+  Pool-Adjacent-Violators Algorithm for Isotonic Distributional Regression.
+  Methodol Comput Appl Probab (2022).
+  https://doi.org/10.1007/s11009-022-09937-2
+
+Bladt, M., Henzi, A., van den Heuvel, B. and Ziegel, J. (2026). Survival
+Isotonic Distributional Regression. arXiv:2608.02914.
+https://doi.org/10.48550/arXiv.2608.02914
 
 Stellato, B., Banjac, G., Goulart, P., Bemporad, A., & Boyd, S. (2020).
 OSQP: An operator splitting solver for quadratic programs. Mathematical
 Programming Computation, 1-36.
-
-Bartolomeo Stellato, Goran Banjac, Paul Goulart and Stephen Boyd (2019).
-osqp: Quadratic Programming Solver using the 'OSQP' Library. R package
-version 0.6.0.3. https://CRAN.R-project.org/package=osqp
 }
 \seealso{
 The S3 method \code{\link{predict.idrfit}} for predictions based on
   an IDR fit.
-}
-\author{
-Code for the Pool-Adjacent Violators Algorithm (PAVA) is adapted from 
-R code by Lutz Duembgen (available on
-\url{https://www.imsv.unibe.ch/about_us/files/lutz_duembgen/software/index_eng.html}).
 }

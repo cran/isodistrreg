@@ -9,14 +9,13 @@ dindexm(
   indexfit,
   data,
   response,
-  pars = osqpSettings(verbose = FALSE, eps_abs = 1e-05, eps_rel = 1e-05, max_iter =
-    10000L),
+  pars = list(verbose = FALSE, eps_abs = 1e-05, eps_rel = 1e-05, max_iter = 10000L),
   progress = TRUE,
   ...
 )
 }
 \arguments{
-\item{formula}{object of class \code{formula} that describes the index 
+\item{formula}{object of class \code{formula} that describes the index
 model}
 
 \item{indexfit}{function that fits the index model to training data. Should
@@ -30,15 +29,16 @@ and the response variable.}
 \item{response}{name of the response variable in \code{data}.}
 
 \item{pars}{parameters for quadratic programming optimization (only relevant
-for multivariate index functions), set using
-\code{\link[osqp]{osqpSettings}}.}
+for multivariate index functions), see the idr method for the options.}
 
-\item{progress}{display progressbar for fitting idr?}
+\item{progress}{display a progress bar while fitting the IDR step
+(\code{TRUE}, \code{FALSE} or \code{1}, \code{0}). Default is \code{TRUE};
+the bar is written to stderr.}
 
 \item{...}{further arguments passed to \code{indexfit}.}
 }
 \value{
-Object of class \code{dindexm}: A list containing the index model (first
+Object of class \code{dindexfit}: A list containing the index model (first
 component) and the IDR fit on the pseudo-data with the index as covariate
 (second component).
 }
@@ -51,16 +51,16 @@ how to specify a distributional single index model.
 This function fits a distributional index model (DIM) to training data. The
 DIM assumes that the response is more likely to attain higher values when the
 values of the index function increases. The index function can be
-estimated by parametric methods like \code{\link[stats]{lm}} or 
+estimated by parametric methods like \code{\link[stats]{lm}} or
  \code{\link[stats]{glm}} or also nonparametrically.
- 
+
 The formal mathematical assumption of the DIM is that the conditional CDFs
 \eqn{F_{y | g(X) = g(x)}(z)} at each fixed threshold \emph{z} decreases, as
 \emph{g(x)} increases. Here \code{y} denotes the response, \code{x}, \code{X}
 are the covariates in \code{data} and \code{g} is the index function
 estimated by \code{indexfit}.
 
-Estimation is performed in two steps: \code{indexfit} is applied to 
+Estimation is performed in two steps: \code{indexfit} is applied to
 \code{data} to estimate the function \code{g}. With this estimate,
 \code{\link{idr}} is applied with the pseudo-covariates \code{g(x)} and
 response \code{y}.
@@ -76,7 +76,7 @@ newX <- data.frame(x1 = rnorm(10), x2 = rnorm(10), x3 = rnorm(10))
 
 ## linear regression model for index
 model <- dindexm(
-  formula = y ~ poly(x1, degree = 2) + poly(x2, degree = 2) + 
+  formula = y ~ poly(x1, degree = 2) + poly(x2, degree = 2) +
     poly(x3, degree = 2),
   indexfit = lm,
   response = "y",
@@ -86,7 +86,7 @@ pred <- predict(model, data = newX)
 
 ## plot
 plot(pred, 1, main = "LM based DIM")
-grd <- pred[[1]]$points
+grd <- pred$points
 trueCdf <- pnorm(
   grd,
   1 - newX[1, 1] + newX[1, 2]^2 / 3 - (1 - newX[1, 3]) * (1 + newX[1, 3]) / 2
@@ -94,8 +94,9 @@ trueCdf <- pnorm(
 points(grd, trueCdf, type = "l", col = 2)
 }
 \references{
-Henzi, A., Kleger, G. R., & Ziegel, J. F. (2020). Distributional (Single)
-Index Models. arXiv preprint arXiv:2006.09219.
+Alexander Henzi, Gian-Reto Kleger & Johanna Ziegel (2021) Distributional
+(Single) Index Models, Journal of the American Statistical Association.
+\doi{10.1080/01621459.2021.1938582}
 }
 \seealso{
 \code{\link{idr}} for more information on IDR,

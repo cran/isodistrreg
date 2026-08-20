@@ -4,39 +4,34 @@
 \alias{predict.idrfit}
 \title{Predict method for IDR fits}
 \usage{
-\method{predict}{idrfit}(object, data = NULL, digits = 3, interpolation = "linear", ...)
+\method{predict}{idrfit}(object, data = NULL, digits = NULL, interpolation = NULL, ...)
 }
 \arguments{
 \item{object}{IDR fit (object of class \code{"idrfit"}).}
 
 \item{data}{optional \code{data.frame} containing variables with which to
-predict. In-sample predictions are returned if this is omitted. Ordered 
-factor variables are converted to numeric for computation, so ensure that 
+predict. In-sample predictions are returned if this is omitted. Ordered
+factor variables are converted to numeric for computation, so ensure that
 the factor levels are identical in \code{data} and the training data for
 \code{fit}.}
 
-\item{digits}{number of decimal places for the predictive CDF.}
+\item{digits}{number of decimal places for the predictive CDF. Accepted for
+backwards compatibility but currently ignored (a warning is issued once
+per session); predictions are returned at full precision.}
 
-\item{interpolation}{interpolation method for univariate data. Default is 
-\code{"linear"}. Any other argument will select midpoint interpolation (see 
-'Details'). Has no effect for multivariate IDR.}
+\item{interpolation}{interpolation method for univariate data, ignored at
+this time. Only linear is supported for single variate, multivariate uses
+midpoint.}
 
 \item{...}{included for generic function consistency.}
 }
 \value{
-A list of predictions. Each prediction is a \code{data.frame}
-  containing the following variables:
+A list with the cdf jump points and the values at those jump points
+  for each covariate.
 
 \item{\code{points}}{the points where the predictive CDF has jumps.}
 
 \item{\code{cdf}}{the estimated CDF evaluated at the \code{points}.}
-
-\item{\code{lower}, \code{upper}}{ (only for out-of-sample predictions)
-  bounds for the estimated CDF, see 'Details' above.}
-
-The output has the attribute \code{incomparables}, which gives the indices
-of all predictions for which the climatological forecast is returned because
-the forecast variables are not comparable to the training data.
 }
 \description{
 Prediction based on IDR model fit.
@@ -48,7 +43,7 @@ desired are already contained in the training dataset \code{X} for the fit,
 Otherwise monotonicity is used to derive upper and lower bounds for the
 predictive CDF, and the predictive CDF is a pointwise average of these
 bounds. For univariate IDR with a numeric covariate, the predictive CDF is
-computed by linear interpolation. Otherwise, or if 
+computed by linear interpolation. Otherwise, or if
 \code{interpolation != "linear"}, midpoint interpolation is used, i.e.
 default weights of \code{0.5} for both the lower and the upper bound.
 

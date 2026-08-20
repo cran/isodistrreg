@@ -2,18 +2,23 @@
 % Please edit documentation in R/package.R
 \docType{package}
 \name{isodistrreg-package}
+\alias{isodistrreg}
 \alias{isodistrreg-package}
 \title{Isotonic distributional regression (IDR)}
 \description{
-Isotonic distributional Regression (IDR) is a nonparametric method to 
+Isotonic distributional Regression (IDR) is a nonparametric method to
 estimate conditional distributions under monotonicity constraints.
 }
 \section{How does it work?}{
 
 
-Read the arXiv preprint `Isotonic Distributional Regression' on 
-\url{https://arxiv.org/abs/1909.03725} or by calling 
-\code{browseVignettes(package = "isodistrreg")}.
+Read the arXiv preprint `Isotonic Distributional Regression' on
+\url{https://arxiv.org/abs/1909.03725} (published article:
+\doi{10.1111/rssb.12450}) or by calling
+\code{browseVignettes(package = "isodistrreg")}. The extension to
+right-censored responses (S-IDR), used when \code{y_observed} is supplied to
+\code{\link{idr}}, is described in the arXiv preprint `Survival Isotonic
+Distributional Regression' on \url{https://arxiv.org/abs/2608.02914}.
 }
 
 \section{The \pkg{isodistrreg} package}{
@@ -47,12 +52,12 @@ Use the dataset \code{\link{rain}} to test IDR.
 }
 
 \examples{
-
 \donttest{
 ## A usage example:
 
-# Prepare dataset: Half of the data as training dataset, other half for validation.
-# Consult the R documentation (?rain) for details about the dataset.
+# Prepare dataset: Half of the data as training dataset, other half for
+# validation. Consult the R documentation (?rain) for details about the
+# dataset.
 data(rain)
 trainingData <- subset(rain, date <= "2012-01-09")
 validationData <- subset(rain, date > "2012-01-09")
@@ -60,8 +65,8 @@ validationData <- subset(rain, date > "2012-01-09")
 # Variable selection: use HRES and the perturbed forecasts P1, ..., P50
 varNames <- c("HRES", paste0("P", 1:50))
 
-# Partial orders on variable groups: Usual order of numbers on HRES (group '1') and
-# increasing convex order on the remaining variables (group '2').
+# Partial orders on variable groups: Usual order of numbers on HRES (group
+# '1') and increasing convex order on the remaining variables (group '2').
 groups <- setNames(c(1, rep(2, 50)), varNames)
 orders <- c("comp" = 1, "icx" = 2)
 
@@ -85,8 +90,8 @@ plot(firstPrediction)
 ## What are the predicted 10\%, 50\% and 90\% quantiles for precipitation?
 qpred(firstPrediction, quantiles = c(0.1, 0.5, 0.9))
 
-# Make predictions for the complete verification dataset and compare IDR calibrated
-# forecasts to the raw ensemble (ENS):
+# Make predictions for the complete verification dataset and compare IDR
+# calibrated forecasts to the raw ensemble (ENS):
 predictions <- predict(fit, data = validationData[, varNames])
 y <- validationData[["obs"]]
 
@@ -120,7 +125,34 @@ hist(pitIdr, main = "PIT of IDR calibrated forecasts", freq = FALSE)
 }
 }
 \references{
-Alexander Henzi, Johanna F. Ziegel, and Tilmann Gneiting. Isotonic
-Distributional Regression. arXiv e-prints, art. arXiv:1909.03725, Sep 2019.
-URL \url{https://arxiv.org/abs/1909.03725}.
+Henzi, A., Ziegel, J. and Gneiting, T. (2021), Isotonic
+  distributional regression. J R Stat Soc Series B, 83: 963-993.
+  https://doi.org/10.1111/rssb.12450
+
+  Bladt, M., Henzi, A., van den Heuvel, B. and Ziegel, J. (2026). Survival
+  Isotonic Distributional Regression. arXiv:2608.02914.
+  https://doi.org/10.48550/arXiv.2608.02914
+}
+\seealso{
+Useful links:
+\itemize{
+  \item \url{https://github.com/AlexanderHenzi/isodistrreg}
+  \item Report bugs at \url{https://github.com/AlexanderHenzi/isodistrreg/issues}
+}
+
+}
+\author{
+\strong{Maintainer}: Bram van den Heuvel \email{bram.vandenheuvel@stat.math.ethz.ch}
+
+Authors:
+\itemize{
+  \item Alexander Henzi \email{henzi.alexander@gmail.com}
+  \item Martin Bladt \email{martinbladt@math.ku.dk}
+}
+
+Other contributors:
+\itemize{
+  \item Johanna Ziegel \email{johanna.ziegel@stat.math.ethz.ch} [thesis advisor]
+}
+
 }

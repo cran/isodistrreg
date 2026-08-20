@@ -1,49 +1,26 @@
-#' Prepare data for IDR modeling with given orders
-#' 
-#' @usage
-#' prepareData(X, groups, orders)
-#' 
-#' @param X \code{data.frame} of covariates.
-#' @param groups vector of groups.
-#' @param orders named vector of orders for groups.
-#' 
-#' @return 
-#' Transformed data \code{X} with covariates modified according to the given
-#' order.
-#' 
-#' @keywords internal
-prepareData <- function(X, groups, orders) {
-  grNames <- names(groups)
-  ordNames <- names(orders)
-  for (group in unique(groups)) {
-    M <- grNames[groups == group]
-    if (length(M) > 1) {
-      if (ordNames[orders == group] == "comp") 
-        next
-      if (!all(sapply(X[, M], is.numeric))) 
-        stop("grouping is only possible for numeric variables")
-      tmp <- apply(X[, M], 1, sort, decreasing = TRUE)
-      if (ordNames[orders == group] == "sd") 
-        X[, M] <- t(tmp)
-      else
-        X[, M] <- t(apply(tmp, 2, cumsum))
-    }
-  }
-  X
-}
-
 #' Fit IDR to training data
 #'
 #' @description Fits isotonic distributional regression (IDR) to a training
 #'   dataset.
 #'
-#' @usage idr(y, X, groups = setNames(rep(1, ncol(X)), colnames(X)), orders =
-#'   c("comp" = 1), stoch = "sd", pars = osqpSettings(verbose = FALSE, eps_abs =
-#'   1e-5, eps_rel = 1e-5, max_iter = 10000L), progress = TRUE)
+#' @usage idr(y, X, y_observed = NULL, weights = NULL, decreasing = FALSE,
+#'   groups = setNames(rep(1, ncol(X)), colnames(X)), orders = c("comp" = 1),
+#'   stoch = "sd", pars = list(verbose = FALSE, eps_abs = 1e-5,
+#'   eps_rel = 1e-5, max_iter = 10000L), progress = TRUE)
 #'
 #' @param y numeric vector (the response variable).
 #' @param X data frame of numeric or ordered factor variables (the regression
 #'   covariates).
+#' @param y_observed vector of indicators (TRUE or 1 for observed, FALSE or 0
+#'   for right-censored). At least one observation must be uncensored. Default
+#'   is all observed (\code{rep(TRUE, length(y))}).
+#' @param weights vector of finite, non-negative weights (same length as y),
+#'   at least one of which must be positive; observations with zero weight are
+#'   dropped from the fit. Default is all weights equal to one. Weights are
+#'   processed in single precision; it is up to the caller to avoid extreme
+#'   imbalance (as a rule of thumb, no weight below ~1e-7 of the total weight).
+#' @param decreasing boolean indicating whether \code{y} decreases with \code{X}
+#'   (by default, it increases with \code{X}).
 #' @param groups named vector of length \code{ncol(X)} denoting groups of
 #'   variables that are to be ordered with the same order (see 'Details'). Only
 #'   relevant if \code{X} contains more than one variable. The same names as in
@@ -60,10 +37,12 @@ prepareData <- function(X, groups, orders) {
 #'   \code{"sd"} for first order stochastic dominance. Use \code{"hazard"} for
 #'   hazard rate order (experimental).
 #' @param pars parameters for quadratic programming optimization (only relevant
-#'   if \code{X} has more than one column), set using
-#'   \code{\link[osqp]{osqpSettings}}.
-#' @param progress display progressbar (\code{TRUE}, \code{FALSE} or \code{1},
-#'   \code{0})?
+#'   if \code{X} has more than one column), a list with options "verbose" T / F
+#'   (verbosity of solver), "eps_abs" positive float, "eps_rel" positive float,
+#'   "max_iter" positive integer.
+#' @param progress display a progress bar while fitting (\code{TRUE},
+#'   \code{FALSE} or \code{1}, \code{0}). Default is \code{TRUE}; the bar is
+#'   written to stderr and is best viewed in an interactive R session.
 #'
 #' @details This function computes the isotonic distributional regression (IDR)
 #'   of a response \emph{y} on on one or more covariates \emph{X}. IDR estimates
@@ -77,10 +56,9 @@ prepareData <- function(X, groups, orders) {
 #'
 #'   The conditional CDFs are estimated at each threshold in \code{unique(y)}.
 #'   This is the set where the CDFs may have jumps. If \code{X} contains more
-#'   than one variable, the CDFs are estimated by calling
-#'   \code{\link[osqp]{solve_osqp}} from the package \pkg{osqp}
-#'   \code{length(unique(y))} times. This might take a while if the training
-#'   dataset is large.
+#'   than one variable, the CDFs are estimated by solving
+#'   \code{length(unique(y))} quadratic programs using osqp. This might take a
+#'   while if the training dataset is large.
 #'
 #'   Use the argument \code{groups} to group \emph{exchangeable} covariates.
 #'   Exchangeable covariates are indistinguishable except from the order in
@@ -109,39 +87,35 @@ prepareData <- function(X, groups, orders) {
 #' @return An object of class \code{"idrfit"} containing the following
 #'   components:
 #'
-#'   \item{\code{X}}{data frame of all distinct covariate combinations used for
-#'   the fit.}
+#'   \item{\code{X}}{the training covariates as provided, one row per
+#'   observation (in input order, including duplicated rows).}
 #'
-#'   \item{\code{y}}{list of all observed responses in the training data for
-#'   given covariate combinations in \code{X}.}
+#'   \item{\code{y}}{numeric vector of the training responses.}
 #'
 #'   \item{\code{cdf}}{matrix containing the estimated CDFs, one CDF per row,
-#'   evaluated at \code{thresholds} (see next point). The CDF in the \code{i}th
-#'   row corredponds to the estimated conditional distribution of the response
-#'   given the covariates values in \code{X[i,]}.}
+#'   evaluated at \code{response_unique} (see next point). The CDF in the
+#'   \code{i}th row corresponds to the estimated conditional distribution of the
+#'   response given the covariates values in \code{X[i,]}.}
 #'
-#'   \item{\code{thresholds}}{the thresholds at which the CDFs in \code{cdf} are
-#'   evaluated. The entries in \code{cdf[,j]} are the conditional CDFs evaluated
-#'   at \code{thresholds[j]}.}
+#'   \item{\code{weights}}{the observation weights as provided (\code{NULL} if
+#'   none were given).}
+#'
+#'   \item{\code{response_unique}}{the thresholds at which the CDFs in
+#'   \code{cdf} are evaluated. The entries in \code{cdf[,j]} are the conditional
+#'   CDFs evaluated at \code{response_unique[j]}.}
 #'
 #'   \item{\code{groups}, \code{orders}}{ the groups and orders used for
 #'   estimation.}
 #'
-#'   \item{\code{diagnostic}}{list giving a bound on the precision of the CDF
-#'   estimation (the maximal downwards-step in the CDF that has been detected)
-#'   and the fraction of CDF estimations that were stopped at the iteration
-#'   limit \code{max_iter}. Decrease the parameters \code{eps_abs} and/or
-#'   \code{eps_rel} or increase \code{max_iter} in \code{pars} to improve the
-#'   precision. See \code{\link[osqp]{osqpSettings}} for more optimization
-#'   parameters.}
-#'
-#'   \item{\code{indices}}{ the row indices of the covariates in \code{X} in the
-#'   original training dataset (used for in-sample predictions with
-#'   \code{\link{predict.idrfit}}).}
-#'
-#'   \item{\code{constraints}}{ (in multivariate IDR, \code{NULL} otherwise)
-#'   matrices giving the order constraints for optimization. Used in
-#'   \code{\link{predict.idrfit}}.}
+#'   \item{\code{diagnostic}}{diagnostics of the CDF estimation. For univariate
+#'   fits (total order) this is \code{list(epsilon = )}, a bound on the
+#'   precision of the CDF estimation (the maximal downwards-step in the CDF
+#'   that has been detected). For multivariate fits (partial order) this is
+#'   \code{list(precision = , convergence_fraction = )}, where
+#'   \code{convergence_fraction} is the fraction of CDF estimations that
+#'   converged before hitting the iteration limit \code{max_iter}. Decrease the
+#'   parameters \code{eps_abs} and/or \code{eps_rel} or increase
+#'   \code{max_iter} in \code{pars} to improve the precision.}
 #'
 #'
 #' @note The function \code{idr} is only intended for fitting IDR model for a
@@ -149,29 +123,29 @@ prepareData <- function(X, groups, orders) {
 #'   for prediction or evaluation, which is done using the output of
 #'   \code{\link{predict.idrfit}}.
 #'
+#'   The fitted object contains an external pointer to memory managed by the
+#'   internal Rust library. It is only valid within the R session that created
+#'   it: fits saved with \code{saveRDS} cannot be restored in a new session.
+#'
 #' @seealso The S3 method \code{\link{predict.idrfit}} for predictions based on
 #'   an IDR fit.
 #'
-#' @author
-#' Code for the Pool-Adjacent Violators Algorithm (PAVA) is adapted from 
-#' R code by Lutz Duembgen (available on
-#' \url{https://www.imsv.unibe.ch/about_us/files/lutz_duembgen/software/index_eng.html}).
-#'
 #' @export
-#' @importFrom osqp osqp
 #' @importFrom stats setNames
-#' 
-#' @references Henzi, A., Moesching, A., & Duembgen, L. (2020). Accelerating the
-#' pool-adjacent-violators algorithm for isotonic distributional regression.
-#' arXiv preprint arXiv:2006.05527.
+#' @importFrom utils modifyList
+#'
+#' @references Henzi, A., Moesching, A. & Duembgen, L. Accelerating the
+#'   Pool-Adjacent-Violators Algorithm for Isotonic Distributional Regression.
+#'   Methodol Comput Appl Probab (2022).
+#'   https://doi.org/10.1007/s11009-022-09937-2
+#'
+#' Bladt, M., Henzi, A., van den Heuvel, B. and Ziegel, J. (2026). Survival
+#' Isotonic Distributional Regression. arXiv:2608.02914.
+#' https://doi.org/10.48550/arXiv.2608.02914
 #'
 #' Stellato, B., Banjac, G., Goulart, P., Bemporad, A., & Boyd, S. (2020).
 #' OSQP: An operator splitting solver for quadratic programs. Mathematical
 #' Programming Computation, 1-36.
-#'
-#' Bartolomeo Stellato, Goran Banjac, Paul Goulart and Stephen Boyd (2019).
-#' osqp: Quadratic Programming Solver using the 'OSQP' Library. R package
-#' version 0.6.0.3. https://CRAN.R-project.org/package=osqp
 #'
 #' @examples
 #' data("rain")
@@ -191,144 +165,268 @@ prepareData <- function(X, groups, orders) {
 #'
 #' fit <- idr(y = y, X = X, orders = orders, groups = groups)
 #' fit
-idr <- function(y, X, groups = setNames(rep(1, ncol(X)), colnames(X)),
-  orders = c("comp" = 1), stoch = "sd", pars = osqpSettings(verbose = FALSE,
-  eps_abs = 1e-5, eps_rel = 1e-5, max_iter = 10000L), progress = TRUE) {
-    
-  # Check input
-  if (!is.vector(y, mode = "numeric")) 
+idr <- function(y,
+                X,
+                y_observed = NULL,
+                weights = NULL,
+                decreasing = FALSE,
+                groups = setNames(rep(1, ncol(X)), colnames(X)),
+                orders = c("comp" = 1),
+                stoch = "sd",
+                pars = list(
+                  verbose = FALSE,
+                  eps_abs = 1e-5,
+                  eps_rel = 1e-5,
+                  max_iter = 10000L
+                ),
+                progress = TRUE) {
+  inputs <- validate(
+    y,
+    X,
+    y_observed,
+    weights,
+    decreasing,
+    groups,
+    orders,
+    stoch,
+    pars,
+    progress
+  )
+
+  # Pack the column indices into the orders list
+  order_group <- list()
+  for (i in seq_along(inputs$orders)) {
+    order_kind <- names(inputs$orders)[i]
+    group_id <- inputs$orders[[i]]
+    members <- which(inputs$groups == group_id)
+    indices <- match(names(members), names(inputs$X))
+    order_group <- append(order_group, setNames(list(indices), order_kind))
+  }
+
+  # Call the Rust function
+  external_ptr <- IDR$fit(
+    y              = inputs$y,
+    X              = inputs$X_formatted,
+    y_observed     = inputs$y_observed,
+    sample_weight  = inputs$weights,
+    x_order        = order_group,
+    y_order        = inputs$stoch,
+    decreasing     = inputs$decreasing,
+    subsamples     = NULL,
+    subsample_size = NULL,
+    replace        = NULL,
+    settings       = inputs$pars,
+    seed           = NULL,
+    n_jobs         = 1L,
+    show_progress  = inputs$progress
+  )
+
+  structure(
+    list(
+      y = inputs$y,
+      X = inputs$X,
+      # takes care of duplicate obs as opposed to simply taking the backing cdfs
+      cdf = external_ptr$cdf(inputs$X_formatted),
+      weights = inputs$weights,
+      response_unique = external_ptr$thresholds(),
+      groups = inputs$groups,
+      orders = inputs$orders,
+      diagnostic = external_ptr$diagnostic(),
+      external_ptr = external_ptr
+    ),
+    class = "idrfit"
+  )
+}
+
+validate <- function(y,
+                     X,
+                     y_observed,
+                     weights,
+                     decreasing,
+                     groups,
+                     orders,
+                     stoch,
+                     pars,
+                     progress,
+                     seed = NULL) {
+  if (!is.vector(y, mode = "numeric")) {
     stop("'y' must be a numeric vector")
-  if (!is.data.frame(X)) 
+  }
+  if (length(y) == 0) {
+    stop("'y' must contain at least one value")
+  }
+  if (anyNA(y)) {
+    stop("'y' must not contain NAs")
+  }
+  if (!all(is.finite(y))) {
+    stop("'y' must contain only finite values")
+  }
+  y <- as.double(y)
+
+  if (!is.data.frame(X)) {
     stop("'X' must be a data.frame")
-  if (!all(sapply(X, function(col) is.numeric(col) || is.ordered(col)))) 
+  }
+  if (!all(sapply(X, function(col) {
+    is.numeric(col) || is.ordered(col)
+  }))) {
     stop("'X' must contain numeric or ordered factor variables")
-  if (nrow(X) <= 1) 
-    stop("'X' must have more than 1 rows")
-  if (nrow(X) != length(y)) 
+  }
+  if (nrow(X) == 0) {
+    stop("'X' must have at least 1 row")
+  }
+  if (nrow(X) != length(y)) {
     stop("length(y) and nrow(X) must match")
-  if (anyNA(X) || anyNA(y)) 
-    stop("'X' and 'y' must not contain NAs")
-  if (!all(names(orders) %in% c("comp", "sd", "icx"))) 
-    stop("orders must be in 'comp', 'sd', 'icx'")
-  if (length(orders) != length(unique(orders)))
-    stop("multiple orders specified for some group(s)")
-  M <- match(colnames(X), names(groups), nomatch = 0)
-  if (any(M == 0))
-    stop("the same variable names must be used in 'groups' and in 'X'")
-  if (!identical(sort(unique(unname(orders))), sort(unique(groups)))) 
-    stop("different group labels in 'groups' and 'orders")
-  thresholds <- sort(unique(y))
-  if ((nThr <- length(thresholds)) == 1) 
-    stop("'y' must contain more than 1 distinct value")
-  # if (ncol(X) > 1 & !identical(stoch, "sd"))
-  #   stop("only first order stochastic dominance for multivariate X available")
-  if (!identical(stoch, "sd") & ! identical(stoch, "hazard"))
-    stop("only 'sd' or 'hazard' allowed as stochastic order constraints")
-  if (isTRUE(progress == 1)) progress <- TRUE
-  if (isTRUE(progress == 0)) progress <- FALSE 
-  if (!isTRUE(progress) & !isFALSE(progress))
-    stop("'progress' must be TRUE/FALSE or 1/0")
-  X <- prepareData(X, groups, orders)
-  
-  # Aggregate input data
-  nVar <- ncol(X)
-  oldNames <- names(X)
-  names(X) <- NULL
-  x <- data.frame(y = y, ind = seq_along(y))
-  X <- stats::aggregate(x = x, by = X, FUN = identity, simplify = FALSE)
-  cpY <- X[["y"]]
-  indices <- X[["ind"]]
-  X <- X[, 1:nVar, drop = FALSE]
-  names(X) <- oldNames
-  weights <- sapply(indices, length)
-  
-  if (nVar == 1) {
-    # One-dimensional IDR using PAVA
-    constr <- NULL
-    diagnostic <- list(precision = 0, convergence = 0)
-    if (stoch == "sd") {
-      cdf <- isoCdf_sequential(
-        w = weights,
-        W = rep(1, length(y)),
-        Y = sort(y),
-        posY = rep.int(seq_along(indices),lengths(indices))[order(unlist(cpY))],
-        y = thresholds
-      )$CDF
-    } else {
-      cdf <- idrHazardCpp(
-        w = weights,
-        W = rep(1, length(y)),
-        Y = sort(y),
-        posY = rep.int(seq_along(indices),lengths(indices))[order(unlist(cpY))],
-        y = thresholds
-      )
+  }
+  if (anyNA(X)) {
+    stop("'X' must not contain NAs")
+  }
+  if (anyDuplicated(colnames(X))) {
+    stop("'X' must not contain duplicated column names")
+  }
+  # data.matrix encodes ordered factors by their level index; t(X) on a data
+  # frame with factor columns would instead go through a character matrix and
+  # destroy the values.
+  X_formatted <- as.numeric(t(data.matrix(X)))
+  if (!all(is.finite(X_formatted))) {
+    stop("'X' must contain only finite values")
+  }
+
+  if (!is.null(y_observed)) {
+    if (length(y_observed) != length(y)) {
+      stop("length(y_observed) and length(y) must match")
     }
-  } else {
-    # Multivariate IDR using osqp
-    if (stoch == "hazard") {
-      tmp <- multivHazardLoop(X, thresholds, nThr, weights, cpY, pars)
-      constr <- tmp$constr
-      cdf <- tmp$cdf
-      diagnostic <- tmp$diagnostic
-    } else {
-      constr <- compOrd(X)
-      N <- nrow(X)
-      cdf <- matrix(ncol = nThr - 1, nrow = N)
-      A <- trReduc(constr$paths, N)
-      nConstr <- nrow(A)
-      l <- rep(0, nConstr)
-      A <- Matrix::sparseMatrix(i = rep(seq_len(nConstr), 2), j = as.vector(A), 
-        x = rep(c(1, -1), each = nConstr), dims = c(nConstr, N))
-      P <- Matrix::sparseMatrix(i = 1:N, j = 1:N, x = weights)
-      i <- 1
-      I <- nThr - 1
-      conv <- vector("logical", I)
-      
-      q <- - weights * sapply(cpY, FUN = function(x) mean(thresholds[i] >= x))
-      qp <- osqp::osqp(P = P, q = q, A = A, l = l, pars = pars)
-      sol <- qp$Solve()
-      cdf[, 1] <- pmin(1, pmax(0, sol$x))
-      conv[1] <- identical(sol$info$status, "maximum iterations reached")
-      
-      if (I > 1) {
-        if (progress) {
-          cat("Estimating cdf...\n")
-          pb <- utils::txtProgressBar(style = 1)
-          for (i in 2:I) {
-            utils::setTxtProgressBar(pb, i/I)
-            qp$WarmStart(x = cdf[, i - 1L])
-            q <-  -weights * sapply(cpY, FUN = function(x) mean(thresholds[i] >= x))
-            qp$Update(q = q)
-            sol <- qp$Solve()
-            cdf[, i] <- pmin(1, pmax(0, sol$x))
-            conv[i] <- identical(sol$info$status, "maximum iterations reached")
-          }
-          close(pb)
-          cat("\n")
-        } else {
-          for (i in 2:I) {
-            qp$WarmStart(x = cdf[, i - 1L])
-            q <-  -weights * sapply(cpY, FUN = function(x) mean(thresholds[i] >= x))
-            qp$Update(q = q)
-            sol <- qp$Solve()
-            cdf[, i] <- pmin(1, pmax(0, sol$x))
-            conv[i] <- identical(sol$info$status, "maximum iterations reached")
-          }
-        }
-      }
-      diagnostic <- list(
-        precision = ifelse(I > 1, abs(min(diff(t(cdf)))), 0),
-        convergence = mean(conv)
-      )   
+    if (!(is.logical(y_observed) || is.numeric(y_observed)) ||
+          anyNA(y_observed) || !all(y_observed %in% c(0, 1))) {
+      stop("'y_observed' must contain only TRUE/1 or FALSE/0 values")
+    }
+    y_observed <- as.logical(y_observed)
+    if (!any(y_observed)) {
+      stop("at least one observation must be uncensored")
     }
   }
-  
-  # Apply pava to estimated CDF to ensure monotonicity
-  if (nVar > 1) cdf <- cbind(pavaCorrect(cdf), 1)
-  
-  structure(list(X = X, y = cpY, cdf = cdf, thresholds = thresholds, 
-    groups = groups, orders = orders, diagnostic = diagnostic,
-    indices = indices, constraints = constr), class = "idrfit")
+
+  if (!is.null(weights)) {
+    if (!is.vector(weights, "numeric") || length(weights) != length(y)) {
+      stop("'weights' must be a numeric vector as long as 'y'")
+    }
+    if (anyNA(weights) || !all(is.finite(weights)) || any(weights < 0)) {
+      stop("'weights' must contain only finite non-negative values")
+    }
+    if (!any(weights > 0)) {
+      stop("at least one weight must be positive")
+    }
+    weights <- as.double(weights)
+  }
+
+  if (!(identical(decreasing, TRUE) || identical(decreasing, FALSE))) {
+    stop("decreasing must be a boolean")
+  }
+
+  if (length(orders) > 0 &&
+        (is.null(names(orders)) || !all(nzchar(names(orders))))) {
+    stop("'orders' must be a named vector")
+  }
+  if (!all(names(orders) %in% c("comp", "sd", "icx"))) {
+    stop("orders must be in 'comp', 'sd', 'icx'")
+  }
+  if (length(orders) != length(unique(orders))) {
+    stop("multiple orders specified for some group(s)")
+  }
+  if (anyNA(groups)) {
+    stop("'groups' must not contain NAs")
+  }
+  M <- match(colnames(X), names(groups), nomatch = 0)
+  if (any(M == 0)) {
+    stop("the same variable names must be used in 'groups' and in 'X'")
+  }
+  if (!all(names(groups) %in% colnames(X))) {
+    stop("'groups' contains variable names that are not in 'X'")
+  }
+  if (!setequal(unname(orders), unname(groups))) {
+    stop("different group labels in 'groups' and 'orders'")
+  }
+
+  if (!identical(stoch, "sd") && !identical(stoch, "hazard")) {
+    stop("only 'sd' or 'hazard' allowed as stochastic order constraints")
+  }
+
+  if (isTRUE(progress == 1)) {
+    progress <- TRUE
+  }
+  if (isTRUE(progress == 0)) {
+    progress <- FALSE
+  }
+  if (!isTRUE(progress) && !isFALSE(progress)) {
+    stop("'progress' must be TRUE/FALSE or 1/0")
+  }
+
+  # Missing options fall back to the documented defaults; this also guarantees
+  # the Rust side always receives a complete settings list.
+  default_pars <- list(
+    verbose = FALSE,
+    eps_abs = 1e-5,
+    eps_rel = 1e-5,
+    max_iter = 10000L
+  )
+  if (is.null(pars)) {
+    pars <- default_pars
+  } else {
+    if (!is.list(pars)) {
+      stop("'pars' should be a list of options if provided")
+    }
+    if (length(pars) > 0 &&
+          (is.null(names(pars)) || !all(nzchar(names(pars))))) {
+      stop("'pars' options must be named")
+    }
+    known <- names(pars) %in% names(default_pars)
+    if (!all(known)) {
+      stop(paste(
+        "'pars' option(s)",
+        paste(names(pars)[!known], collapse = ", "),
+        "unknown"
+      ))
+    }
+    pars <- modifyList(default_pars, pars)
+  }
+  if (!isTRUE(pars$verbose) && !isFALSE(pars$verbose)) {
+    stop("'pars' option 'verbose' should be TRUE or FALSE")
+  }
+  if (!is.numeric(pars$eps_abs) || length(pars$eps_abs) != 1 ||
+        is.na(pars$eps_abs) || pars$eps_abs <= 0.0) {
+    stop("'pars' option 'eps_abs' should be a positive number")
+  }
+  if (!is.numeric(pars$eps_rel) || length(pars$eps_rel) != 1 ||
+        is.na(pars$eps_rel) || pars$eps_rel <= 0.0) {
+    stop("'pars' option 'eps_rel' should be a positive number")
+  }
+  if (!is.numeric(pars$max_iter) || length(pars$max_iter) != 1 ||
+        is.na(pars$max_iter) || pars$max_iter < 1 ||
+        pars$max_iter %% 1 != 0) {
+    stop("'pars' option 'max_iter' should be a positive integer")
+  }
+  pars$max_iter <- as.integer(pars$max_iter)
+
+  if (!is.null(seed)) {
+    if (!is.numeric(seed) || length(seed) != 1 || is.na(seed) || seed < 0) {
+      stop("'seed' must be a single non-negative number")
+    }
+    seed <- as.double(seed)
+  }
+
+  list(
+    y = y,
+    X = X,
+    X_formatted = X_formatted,
+    y_observed = y_observed,
+    weights = weights,
+    decreasing = decreasing,
+    groups = groups,
+    orders = orders,
+    stoch = stoch,
+    progress = progress,
+    pars = pars,
+    seed = seed
+  )
 }
 
 #' Predict method for IDR fits
@@ -339,14 +437,16 @@ idr <- function(y, X, groups = setNames(rep(1, ncol(X)), colnames(X)),
 #'
 #' @param object IDR fit (object of class \code{"idrfit"}).
 #' @param data optional \code{data.frame} containing variables with which to
-#'   predict. In-sample predictions are returned if this is omitted. Ordered 
-#'   factor variables are converted to numeric for computation, so ensure that 
+#'   predict. In-sample predictions are returned if this is omitted. Ordered
+#'   factor variables are converted to numeric for computation, so ensure that
 #'   the factor levels are identical in \code{data} and the training data for
 #'   \code{fit}.
-#' @param digits number of decimal places for the predictive CDF.
-#' @param interpolation interpolation method for univariate data. Default is 
-#'   \code{"linear"}. Any other argument will select midpoint interpolation (see 
-#'   'Details'). Has no effect for multivariate IDR.
+#' @param digits number of decimal places for the predictive CDF. Accepted for
+#'   backwards compatibility but currently ignored (a warning is issued once
+#'   per session); predictions are returned at full precision.
+#' @param interpolation interpolation method for univariate data, ignored at
+#'   this time. Only linear is supported for single variate, multivariate uses
+#'   midpoint.
 #' @param ... included for generic function consistency.
 #'
 #' @details If the variables \code{x = data[j,]} for which predictions are
@@ -355,7 +455,7 @@ idr <- function(y, X, groups = setNames(rep(1, ncol(X)), colnames(X)),
 #' Otherwise monotonicity is used to derive upper and lower bounds for the
 #' predictive CDF, and the predictive CDF is a pointwise average of these
 #' bounds. For univariate IDR with a numeric covariate, the predictive CDF is
-#' computed by linear interpolation. Otherwise, or if 
+#' computed by linear interpolation. Otherwise, or if
 #' \code{interpolation != "linear"}, midpoint interpolation is used, i.e.
 #' default weights of \code{0.5} for both the lower and the upper bound.
 #'
@@ -376,36 +476,29 @@ idr <- function(y, X, groups = setNames(rep(1, ncol(X)), colnames(X)),
 #' on the training data is not possible. In that case, the default forecast is
 #' the empirical distribution of \code{y} in the training data.
 #'
-#' @return A list of predictions. Each prediction is a \code{data.frame}
-#'   containing the following variables:
+#' @return A list with the cdf jump points and the values at those jump points
+#'   for each covariate.
 #'
 #' \item{\code{points}}{the points where the predictive CDF has jumps.}
 #'
 #' \item{\code{cdf}}{the estimated CDF evaluated at the \code{points}.}
 #'
-#' \item{\code{lower}, \code{upper}}{ (only for out-of-sample predictions)
-#'   bounds for the estimated CDF, see 'Details' above.}
-#'
-#' The output has the attribute \code{incomparables}, which gives the indices
-#' of all predictions for which the climatological forecast is returned because
-#' the forecast variables are not comparable to the training data.
-#'
 #' @export
 #' @importFrom stats predict
 #' @importFrom stats approx
-#' 
+#'
 #' @seealso
 #' \code{\link{idr}} to fit IDR to training data.
-#' 
+#'
 #' \code{\link{cdf}}, \code{\link{qpred}} to evaluate the CDF or quantile
 #' function of IDR predictions.
-#' 
+#'
 #' \code{\link{bscore}}, \code{\link{qscore}}, \code{\link{crps}},
 #' \code{\link{pit}} to compute Brier scores, quantile scores, the CRPS and the
 #' PIT of IDR predictions.
-#' 
+#'
 #' \code{\link[isodistrreg:plot.idr]{plot}} to plot IDR predictive CDFs.
-#' 
+#'
 #' @examples
 #' data("rain")
 #'
@@ -423,159 +516,244 @@ idr <- function(y, X, groups = setNames(rep(1, ncol(X)), colnames(X)),
 #' orders <- c("comp" = 1, "icx" = 2)
 #'
 #' fit <- idr(y = y, X = X, orders = orders, groups = groups)
-#' 
+#'
 #' ## Predict for day 186
 #' predict(fit, data = rain[186, varNames])
-predict.idrfit <- function(object, data = NULL, digits = 3,
-    interpolation = "linear", ...) {
-  cdf <- object$cdf
-  thresholds <- object$thresholds
-  
+predict.idrfit <- function(object,
+                           data = NULL,
+                           digits = NULL,
+                           interpolation = NULL,
+                           ...) {
   if (is.null(data)) {
-    # In-sample predictions
-    indices <- object$indices
-    preds <- structure(vector("list", length(unlist(indices))),
-        class = c("idr"))
-    for (i in seq_along(indices)) {
-      edf <- round(cdf[i, ], digits)
-      sel <- c(edf[1] > 0, diff(edf) > 0)
-      tmp <- data.frame(points = thresholds[sel], cdf = edf[sel])
-      for (j in indices[[i]]) {
-        preds[[j]] <- tmp
-      }
-    }
-    return(preds)
+    # In-sample predictions, as documented.
+    data <- object$X
   }
-  
-  # Out-of-sample predictions
-  if (!is.data.frame(data)) 
+  if (!is.data.frame(data)) {
     stop("'data' must be a data.frame")
-  X <- object$X
-  M <- match(colnames(X), colnames(data), nomatch = 0)
-  if (any(M == 0)) 
-    stop("some variables of the idr fit are missing in 'data'")
-  data <- prepareData(data[, M, drop = FALSE], groups = object$groups, 
-    orders = object$orders)
-  nVar <- ncol(data)
-  nx <- nrow(data)
-  
-  # Prediction method for univariate IDR
-  if (nVar == 1) {
-    X <- X[[1]]
-    x <- data[[1]]
-    fct <- is.ordered(X)
-    if (fct) {
-      X <- as.integer(X)
-      x <- as.integer(x)
-    }
-    smaller <- findInterval(x, X)
-    smaller[smaller == 0] <- 1
-    wg <- stats::approx(x = X, y = seq_along(X), xout = x, yleft = 1, 
-      yright = length(X), rule = 2)$y - seq_along(X)[smaller]
-    greater <- smaller + as.integer(wg > 0)
-    m <- length(thresholds)
-    if (identical(interpolation, "linear") & !fct) {
-      ws <- 1 - wg
+  }
+  if (!all(sapply(data, function(col) {
+    is.numeric(col) || is.ordered(col)
+  }))) {
+    stop("'data' must contain numeric or ordered factor variables")
+  }
+  if (nrow(data) == 0) {
+    stop("'data' must have at least 1 row")
+  }
+  covariate_dimension <- object$external_ptr$dimension()
+  if (ncol(data) != covariate_dimension) {
+    if (covariate_dimension == 1) {
+      message <- "ncol(data) must be 1 for a total order fit"
     } else {
-      wg <- ws <- rep(0.5, length(x))     
+      message <- "ncol(data) must match the covariate dimension"
     }
-    preds <- Map(
-      function(l, u, ws, wg) {
-        ind <- (c(0, l[-m]) < l) | (c(0, u[-m]) < u)
-        l <- l[ind]
-        u <- u[ind]
-        cdf <- round(l * wg + u * ws, digits)
-        data.frame(
-          points = thresholds[ind],
-          lower = l,
-          cdf = cdf,
-          upper = u
-        )
-      },
-      l = asplit(round(cdf[greater, , drop = FALSE], digits), 1),
-      u = asplit(round(cdf[smaller, , drop = FALSE], digits), 1),
-      ws = ws,
-      wg = wg
+    stop(message)
+  }
+  fit_names <- colnames(object$X)
+  if (!is.null(fit_names) && !identical(colnames(data), fit_names)) {
+    if (setequal(colnames(data), fit_names)) {
+      # Same variables in a different order: match by name, not position.
+      data <- data[, fit_names, drop = FALSE]
+    } else {
+      stop("'data' must contain the same variables as the training data")
+    }
+  }
+  if (anyNA(data)) {
+    stop("'data' must not contain NAs")
+  }
+  # See validate(): data.matrix keeps ordered factors usable as level codes.
+  new_covariates <- as.numeric(t(data.matrix(data)))
+  if (anyNA(new_covariates)) {
+    stop("'data' must not contain NAs")
+  }
+
+  if (!is.null(digits)) {
+    # TODO: Implement?
+    warn_once(
+      "digits",
+      "'digits' parameter is ignored, last warning this session"
     )
-    return(structure(preds, class = "idr", incomparables = integer(0)))
   }
-  
-  # Prediction Method for multivariate IDR
-  preds <- structure(vector("list", nx), class = c("idr"))
-  nPoints <- neighborPoints(x = data.matrix(data), X = data.matrix(X), 
-    orderX = object$constraints)
-  smaller <- nPoints$smaller
-  greater <- nPoints$greater
-  
-  # Climatological forecast for incomparable variables
-  incomparables <- sapply(smaller, length) + sapply(greater, length) == 0
-  if (any(incomparables)) {
-    y <- unlist(object$y)
-    edf <- round(stats::ecdf(y)(thresholds), digits)
-    sel <- edf > 0
-    edf <- edf[sel]
-    points <- thresholds[sel]
-    upr <- which.max(edf == 1)
-    if (upr < length(edf)) {
-      points <- points[-((upr + 1):length(edf))]
-      edf <- edf[-((upr + 1):length(edf))]
-    }
-    dat <- data.frame(points = points, lower = edf, cdf = edf, upper = edf)
-    for (i in which(incomparables)) preds[[i]] <- dat
+  if (!is.null(interpolation)) {
+    # TODO: Implement?
+    warn_once(
+      "interpolation",
+      "'interpolation' parameter is ignored, last warning this session"
+    )
   }
-  
-  # Predictions for comparable variables
-  for (i in which(!incomparables)) {
-    # Case distinction: Existence of lower and/or upper bound on CDF
-    if (length(smaller[[i]]) > 0 && length(greater[[i]]) == 0) {
-      upper <- round(apply(cdf[smaller[[i]], , drop = FALSE], 2, min), digits)
-      sel <- c(upper[1] != 0, diff(upper) != 0)
-      upper <- estimCdf <- upper[sel]
-      lower <- rep(0, length(upper))
-    } else if (length(smaller[[i]]) == 0 && length(greater[[i]]) > 0) {
-      lower <- round(apply(cdf[greater[[i]], , drop = FALSE], 2, max), digits)
-      sel <- c(lower[1] != 0, diff(lower) != 0)
-      lower <- estimCdf <- lower[sel]
-      upper <- rep(1, length(lower))
-    } else {
-      lower <- round(apply(cdf[greater[[i]], , drop = FALSE], 2, max), digits)
-      upper <- round(apply(cdf[smaller[[i]], , drop = FALSE], 2, min), digits)
-      
-      sel <- c(lower[1] != 0, diff(lower) != 0) |
-        c(upper[1] != 0, diff(upper) != 0)
-      lower <- lower[sel]
-      upper <- upper[sel]
-      estimCdf <- round((lower + upper) / 2, digits)
-    }
-    preds[[i]] <- data.frame(points = thresholds[sel], lower = lower, 
-      cdf = estimCdf, upper = upper)
-  }
-  attr(preds, "incomparables") <- which(incomparables)
-  preds
+
+  preds <- list(
+    points = object$response_unique,
+    cdf = object$external_ptr$cdf(new_covariates),
+    # these two (undocumented) values are used for e.g., quantile predictions
+    predict_covariates = new_covariates,
+    external_ptr = object$external_ptr
+  )
+
+  structure(preds, class = "idr")
 }
 
 #' @export
 print.idr <- function(x, ...) {
-  # Print only head of first prediction
-  cat(paste("IDR predictions: list of", length(x), "prediction(s)\n\n"))
-  print(list(utils::head(x[[1]])))
-  cat("...")
+  nr <- NROW(x$cdf)
+  nc <- NCOL(x$cdf)
+
+  cat("IDR predictions: list(\n")
+  cat(sprintf("  points = vector of %d jump points,\n", nc))
+  cdf_line <- "  cdf = matrix of %d prediction(s) at %d jump point(s)\n"
+  cat(sprintf(cdf_line, nr, nc))
+  cat(")\n")
+
+  cat("\n")
+
+  if (nc > 0L) {
+    k <- min(10L, nc)
+    vals <- x$points[1:k]
+    # Round to two decimals and display with exactly two digits
+    disp <- formatC(round(vals, 2), format = "f", digits = 2)
+    cat("CDF jump points: ")
+    cat(paste(disp, collapse = " "))
+    if (nc > k) cat(" ...")
+    cat("\n")
+  }
+
+  if (nr > 0L && nc > 0L) {
+    k <- min(10L, nc)
+    vals <- x$cdf[1L, seq_len(k), drop = TRUE]
+    # Round to two decimals and display with exactly two digits
+    disp <- formatC(round(vals, 2), format = "f", digits = 2)
+    cat("CDF values:\n")
+    cat("[1] ", paste(disp, collapse = " "), sep = "")
+    if (nc > k) cat(" ...")
+    cat("\n")
+  } else {
+    cat("(empty)\n")
+  }
+  if (nr > 1L) {
+    cat("[2] ...\n")
+  }
+
   invisible(x)
 }
+
 
 #' @export
 print.idrfit <- function(x, ...) {
-  # Print diagnostic information
-  cat("IDR fit: \n")
-  cat(paste("CDFs estimated:", nrow(x$cdf), "\n"))
-  cat(paste("Thresholds for estimation:", ncol(x$cdf), "\n"))
-  prec <- signif(x$diagnostic$precision, 2)
-  conv <- signif(x$diagnostic$convergence, 4) * 100
-  cat(paste("CDF estimation precision:", prec, "\n"))
-  cat(paste0("Estimations stopped after max_iter iterations: ", conv, "% \n"))
+  dimension <- x$external_ptr$dimension()
+  kind <- if (dimension == 1) {
+    "total order"
+  } else {
+    "partial order"
+  }
+
+  cat(paste("IDR fit with", kind, "\n"))
+
+  nr_thresholds <- length(x$response_unique)
+  cat(paste("CDFs estimated:", length(x$cdf) / nr_thresholds, "\n"))
+  cat(paste("Thresholds for estimation:", nr_thresholds, "\n"))
+
+  if (kind == "partial order") {
+    # Print diagnostics info
+    prec <- signif(x$diagnostic$precision, 2)
+    cat(paste("CDF estimation error:", prec, "\n"))
+    conv <- signif(x$diagnostic$convergence_fraction, 4) * 100
+    cat(paste0(
+      "Converged before hitting max iterations: ",
+      conv,
+      "% of thresholds\n"
+    ))
+  }
+
   invisible(x)
 }
 
-#' @importFrom osqp osqpSettings
+#' Isotonic mean regression
+#'
+#' @description Computes isotonic mean regression for numeric responses. When
+#'   covariates are supplied they determine the ordering; when omitted the
+#'   responses are assumed pre-sorted (regression on the index). When weights
+#'   are omitted every observation receives weight 1.
+#'
+#' @param y numeric vector of response values.
+#' @param X numeric vector of covariate values, or \code{NULL} if responses are
+#'   pre-sorted.
+#' @param weights numeric vector of finite, non-negative weights, at least one
+#'   of which must be positive, or \code{NULL} for equal weights.
+#' @param decreasing whether the fit is decreasing in the covariate (default
+#'   \code{FALSE} is increasing, \code{TRUE} is decreasing).
+#'
+#' @return Numeric vector of isotonic fitted means, one per observation.
+#'
+#' @examples
+#' isotonic_regression(c(2, 3, 1, 4, 5), X = 1:5)
+#' isotonic_regression(c(3, 2, 4, 1), X = 1:4, weights = c(1, 2, 1, 1))
+#' isotonic_regression(sort(c(3, 1, 2, 5)))
+#' isotonic_regression(sort(c(2, 1, 3)), weights = c(1, 2, 1))
+#'
 #' @export
-osqp::osqpSettings
+isotonic_regression <- function(y, X = NULL, weights = NULL,
+                                decreasing = FALSE) {
+  if (!is.vector(y, mode = "numeric")) {
+    stop("'y' must be a numeric vector")
+  }
+  if (anyNA(y) || !all(is.finite(y))) {
+    stop("'y' must contain only finite values")
+  }
+  y <- as.double(y)
+
+  if (!is.null(X)) {
+    if (!is.vector(X, mode = "numeric")) {
+      stop("'X' must be a numeric vector")
+    }
+    if (length(X) != length(y)) {
+      stop("'X' and 'y' must have equal length")
+    }
+    if (anyNA(X) || !all(is.finite(X))) {
+      stop("'X' must contain only finite values")
+    }
+    X <- as.double(X)
+  }
+
+  if (!is.null(weights)) {
+    if (!is.vector(weights, mode = "numeric")) {
+      stop("'weights' must be a numeric vector")
+    }
+    if (length(weights) != length(y)) {
+      stop("'weights' and 'y' must have equal length")
+    }
+    if (anyNA(weights) || !all(is.finite(weights)) || any(weights < 0)) {
+      stop("'weights' must contain only finite non-negative values")
+    }
+    if (length(weights) > 0 && !any(weights > 0)) {
+      stop("at least one weight must be positive")
+    }
+    weights <- as.double(weights)
+  }
+
+  if (!isTRUE(decreasing) && !isFALSE(decreasing)) {
+    stop("'decreasing' must be TRUE or FALSE")
+  }
+
+  isotonic_regression_impl(y, X, weights, decreasing)
+}
+
+#' Helper to warn once per session
+warn_once <- local({
+  seen <- new.env(parent = emptyenv())
+  #' Warn only once per session
+  #'
+  #' @description Filters warnings, letting through only the first of each.
+  #'
+  #' @param key How to identify the warning.
+  #' @param msg Message text.
+  #' @param call. Logical; if \code{TRUE}, the call is included in the warning
+  #'   message.
+  #' @param immediate. Logical; if \code{TRUE}, the warning is issued
+  #'   immediately rather than being deferred.
+  function(key, msg, call. = FALSE, immediate. = FALSE) {
+    if (!exists(key, envir = seen, inherits = FALSE)) {
+      assign(key, TRUE, envir = seen)
+      warning(msg, call. = call., immediate. = immediate.)
+    }
+    invisible(NULL)
+  }
+})

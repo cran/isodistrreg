@@ -14,9 +14,9 @@ crps(predictions, y)
 }
 \arguments{
 \item{predictions}{either an object of class \code{idr} (output of
-\code{\link{predict.idrfit}}), or a \code{data.frame} of numeric variables. In
-the latter case, the CRPS is computed using the empirical distribution of
-the variables in \code{predictions}.}
+\code{\link{predict.idrfit}}), or a \code{data.frame} of numeric variables.
+In the latter case, the CRPS is computed using the empirical distribution
+of the variables in \code{predictions}.}
 
 \item{y}{a numeric vector of obervations of the same length as the number of
 predictions, or of length 1. In the latter case, \code{y} will be used for
@@ -50,8 +50,8 @@ obs <- rain[(3 * 365 + 1):(5 * 365), "obs"]
 predictions <- predict(fit, data = data)
 idrCrps <- crps(predictions, y = obs)
 
-## Compare this to CRPS of the raw ensemble of all forecasts (high resolution,
-## control and 50 perturbed ensemble forecasts)
+## Compare this to CRPS of the raw ensemble of all forecasts (high
+## resolution, control and 50 perturbed ensemble forecasts)
 
 rawData <- rain[(3 * 365 + 1):(5 * 365), c("HRES", "CTR", paste0("P", 1:50))]
 rawCrps <- crps(rawData, y = obs)

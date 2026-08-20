@@ -14,15 +14,15 @@ pit(predictions, y, randomize = TRUE, seed = NULL)
 }
 \arguments{
 \item{predictions}{either an object of class \code{idr} (output of
-\code{\link{predict.idrfit}}), or a \code{data.frame} of numeric variables. In
-the latter case, the PIT is computed using the empirical distribution of
+\code{\link{predict.idrfit}}), or a \code{data.frame} of numeric variables.
+In the latter case, the PIT is computed using the empirical distribution of
 the variables in \code{predictions}.}
 
 \item{y}{a numeric vector of obervations of the same length as the number of
 predictions.}
 
-\item{randomize}{PIT values should be randomized at discontinuity points of the
-predictive CDF (e.g. at zero for precipitation forecasts). Set \code{
+\item{randomize}{PIT values should be randomized at discontinuity points of
+the predictive CDF (e.g. at zero for precipitation forecasts). Set \code{
 randomize = TRUE} to randomize.}
 
 \item{seed}{argument to \code{set.seed} for random number generation (if
@@ -57,10 +57,14 @@ idrPit <- pit(predictions, obs, seed = 123)
 rawData <- rain[(4 * 365 + 1):(8 * 365), c("HRES", "CTR", paste0("P", 1:50))]
 rawPit <- pit(rawData, obs, seed = 123)
 
-hist(idrPit, xlab = "Probability Integral Transform",
-  ylab = "Density", freq = FALSE, main = "Postprocessed HRES")
-hist(rawPit, xlab = "Probability Integral Transform",
-  ylab = "Density", freq = FALSE, main = "Raw ensemble")
+hist(idrPit,
+  xlab = "Probability Integral Transform",
+  ylab = "Density", freq = FALSE, main = "Postprocessed HRES"
+)
+hist(rawPit,
+  xlab = "Probability Integral Transform",
+  ylab = "Density", freq = FALSE, main = "Raw ensemble"
+)
 }
 \references{
 Gneiting, T., Balabdaoui, F. and Raftery, A. E. (2007), 'Probabilistic

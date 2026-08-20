@@ -14,9 +14,9 @@ qpred(predictions, quantiles)
 }
 \arguments{
 \item{predictions}{either an object of class \code{idr} (output of
-\code{\link{predict.idrfit}}), or a \code{data.frame} of numeric variables. In
-the latter case, quantiles are computed using the empirical distribution of
-the variables in \code{predictions}.}
+\code{\link{predict.idrfit}}), or a \code{data.frame} of numeric variables.
+In the latter case, quantiles are computed using the empirical distribution
+of the variables in \code{predictions}.}
 
 \item{quantiles}{numeric vector of desired quantiles.}
 }
@@ -30,8 +30,9 @@ forecasts in a \code{data.frame}.
 \details{
 The quantiles are defined as lower quantiles, that is,
 \deqn{
-  q(u) = inf(x: cdf(x) >= u).
+  q(u) = inf(x: cdf(x) >= u),
 }
+except for \deqn{u = 0} when the lower endpoint of the support is returned.
 }
 \examples{
 data("rain")

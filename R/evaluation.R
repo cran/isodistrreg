@@ -19,7 +19,7 @@
 #' the points where the IDR fitted CDF (or the empirical distribution of the
 #' forecasts) has jumps and \code{p} the corresponding CDF values, then for
 #' \code{x[i] <= x < x[i + 1]}, the CDF at \code{x} is \code{p[i]}.
-#' 
+#'
 #' @return
 #' A matrix of probabilities giving the evaluated CDFs at the given thresholds,
 #' one column for each threshold.
@@ -28,61 +28,74 @@
 #' \code{\link{predict.idrfit}} \code{\link{qpred}}, \code{\link{bscore}}
 #'
 #' @export
-#' 
+#'
 #' @examples
-#' 
+#'
 #' data("rain")
-#' 
+#'
 #' ## Postprocess HRES forecast using data of 3 years
-#' 
+#'
 #' X <- rain[1:(3 * 365), "HRES", drop = FALSE]
 #' y <- rain[1:(3 * 365), "obs"]
-#' 
+#'
 #' fit <- idr(y = y, X = X)
-#' 
+#'
 #' ## Compute probability of precipitation given that the HRES forecast is
 #' ## 0 mm, 0.5 mm or 1 mm
-#' 
+#'
 #' predictions <- predict(fit, data = data.frame(HRES = c(0, 0.5, 1)))
 #' 1 - cdf(predictions, thresholds = 0)
 cdf <- function(predictions, thresholds) {
-    UseMethod("cdf")
+  UseMethod("cdf")
 }
 
 #' cdf method for class 'idr'
-#' 
+#'
 #' @method cdf idr
 #' @rdname cdf
-#' @importFrom stats stepfun
 #' @export
 cdf.idr <- function(predictions, thresholds) {
-  if (!is.vector(thresholds, "numeric")) 
+  if (!is.vector(thresholds, "numeric")) {
     stop("'thresholds' must be a numeric vector")
-  cdf0 <- function(data) {
-    # Evaluate CDF (stepfun) at thresholds
-    stats::stepfun(x = data$points, y = c(0, data$cdf))(thresholds)
   }
-  cdfVals <- lapply(predictions, cdf0)
-  do.call(rbind, cdfVals)
+  if (anyNA(thresholds)) {
+    stop("'thresholds' must not contain NAs")
+  }
+
+  predictions$external_ptr$cdf_at(
+    predictions$predict_covariates,
+    as.double(thresholds)
+  )
 }
 
 #' cdf method for class 'data.frame'
-#' 
+#'
 #' @method cdf data.frame
-#' @rdname cdf 
+#' @rdname cdf
 #' @importFrom stats ecdf
 #' @export
 cdf.data.frame <- function(predictions, thresholds) {
-  if (!is.vector(thresholds, "numeric")) 
+  if (!is.vector(thresholds, "numeric")) {
     stop("'thresholds' must be a numeric vector")
-  if (!all(sapply(predictions, is.numeric)))
-      stop("'predictions' contains non-numeric variables")
-  n <- nrow(predictions)
-  predictions <- unname(split(data.matrix(predictions), seq_len(n)))
-    # Update to asplit instead of split(data.matrix(...))
-  cdf0 <- function(data) stats::ecdf(data)(thresholds)
+  }
+  if (anyNA(thresholds)) {
+    stop("'thresholds' must not contain NAs")
+  }
+  if (!all(sapply(predictions, is.numeric))) {
+    stop("'predictions' contains non-numeric variables")
+  }
+  if (anyNA(predictions)) {
+    stop("'predictions' must not contain NAs")
+  }
+  if (nrow(predictions) == 0) {
+    return(matrix(numeric(0), nrow = 0, ncol = length(thresholds)))
+  }
+  predictions <- asplit(data.matrix(predictions), 1)
+  cdf0 <- function(data) {
+    stats::ecdf(data)(thresholds)
+  }
   cdfVals <- lapply(predictions, cdf0)
-  do.call(rbind, cdfVals)
+  do.call(rbind, unname(cdfVals))
 }
 
 
@@ -96,16 +109,17 @@ cdf.data.frame <- function(predictions, thresholds) {
 #' qpred(predictions, quantiles)
 #'
 #' @param predictions either an object of class \code{idr} (output of
-#'   \code{\link{predict.idrfit}}), or a \code{data.frame} of numeric variables. In
-#'   the latter case, quantiles are computed using the empirical distribution of
-#'   the variables in \code{predictions}.
+#'   \code{\link{predict.idrfit}}), or a \code{data.frame} of numeric variables.
+#'   In the latter case, quantiles are computed using the empirical distribution
+#'   of the variables in \code{predictions}.
 #' @param quantiles numeric vector of desired quantiles.
 #'
 #' @details
 #' The quantiles are defined as lower quantiles, that is,
 #' \deqn{
-#'   q(u) = inf(x: cdf(x) >= u).
+#'   q(u) = inf(x: cdf(x) >= u),
 #' }
+#' except for \deqn{u = 0} when the lower endpoint of the support is returned.
 #'
 #' @return
 #' A matrix of forecasts for the desired quantiles, one column per quantile.
@@ -114,70 +128,77 @@ cdf.data.frame <- function(predictions, thresholds) {
 #' \code{\link{predict.idrfit}}, \code{\link{cdf}}, \code{\link{qscore}}
 #'
 #' @export
-#' 
+#'
 #' @examples
 #' data("rain")
-#' 
+#'
 #' ## Postprocess HRES forecast using data of 3 years
-#' 
+#'
 #' X <- rain[1:(3 * 365), "HRES", drop = FALSE]
 #' y <- rain[1:(3 * 365), "obs"]
-#' 
+#'
 #' fit <- idr(y = y, X = X)
-#' 
+#'
 #' ## Compute 95%-quantile forecast given that the HRES forecast is
 #' ## 2.5 mm, 5 mm or 10 mm
-#' 
+#'
 #' predictions <- predict(fit, data = data.frame(HRES = c(2.5, 5, 10)))
 #' qpred(predictions, quantiles = 0.95)
 qpred <- function(predictions, quantiles) {
-    UseMethod("qpred")
+  UseMethod("qpred")
 }
 
 #' qpred method for class 'idr'
-#' 
+#'
 #' @method qpred idr
-#' 
+#'
 #' @importFrom stats stepfun
 #' @importFrom utils tail
 #' @rdname qpred
 #' @export
 qpred.idr <- function(predictions, quantiles) {
-  
   # Check input
-  if (!is.vector(quantiles, "numeric") || min(quantiles) < 0 ||
-      max(quantiles) > 1) 
-    stop("quantiles must be a numeric vector with entries in [0,1]")
-  q0 <- function(data) {
-    # Evaluate quantile function (stepfun) at given quantiles 
-    stats::stepfun(x = data$cdf,
-      y = c(data$points, data$points[nrow(data)]), right = TRUE)(quantiles)
+  if (!is.vector(quantiles, "numeric") || anyNA(quantiles) ||
+        (length(quantiles) > 0 &&
+           (min(quantiles) < 0 || max(quantiles) > 1))) {
+    stop("quantiles must be a numeric vector with entries in [0,1] and no NAs")
   }
-  qVals <- lapply(predictions, q0)
-  do.call(rbind, qVals)
+
+  predictions$external_ptr$quantile(
+    predictions$predict_covariates,
+    as.double(quantiles)
+  )
 }
 
 
 #' qpred method for class 'data.frame'
-#' 
+#'
 #' @method qpred data.frame
-#' 
+#'
 #' @rdname qpred
 #' @importFrom stats quantile
 #' @export
 qpred.data.frame <- function(predictions, quantiles) {
-    
   # Check input
-  if (!is.vector(quantiles, "numeric") || min(quantiles) < 0 ||
-      max(quantiles) > 1) 
-    stop("quantiles must be a numeric vector with entries in [0,1]")
-  if (!all(sapply(predictions, is.numeric)))
-      stop("'predictions' contains non-numeric variables")
+  if (!is.vector(quantiles, "numeric") || anyNA(quantiles) ||
+        (length(quantiles) > 0 &&
+           (min(quantiles) < 0 || max(quantiles) > 1))) {
+    stop("quantiles must be a numeric vector with entries in [0,1] and no NAs")
+  }
+  if (!all(sapply(predictions, is.numeric))) {
+    stop("'predictions' contains non-numeric variables")
+  }
+  if (anyNA(predictions)) {
+    stop("'predictions' must not contain NAs")
+  }
+  if (nrow(predictions) == 0) {
+    return(matrix(numeric(0), nrow = 0, ncol = length(quantiles)))
+  }
 
-  n <- nrow(predictions)
-  predictions <- split(data.matrix(predictions), seq_len(n))
-    # Update to asplit instead of split(data.matrix(...))
-  q0 <- function(x) stats::quantile(x, probs = quantiles, type = 1)
+  predictions <- asplit(data.matrix(predictions), 1)
+  q0 <- function(x) {
+    stats::quantile(x, probs = quantiles, type = 1)
+  }
   qVals <- lapply(predictions, q0)
   unname(do.call(rbind, qVals))
 }
@@ -211,43 +232,52 @@ qpred.data.frame <- function(predictions, quantiles) {
 #'
 #' @seealso
 #' \code{\link{predict.idrfit}}, \code{\link{qpred}}
-#' 
+#'
 #' @references
 #' Gneiting, T. and Raftery, A. E. (2007), 'Strictly proper scoring rules,
 #' prediction, and estimation', Journal of the American Statistical Association
 #' 102(477), 359-378
 #'
 #' @export
-#' 
+#'
 #' @examples
 #' data("rain")
-#' 
+#'
 #' ## Postprocess HRES forecast using data of 3 years
-#' 
+#'
 #' X <- rain[1:(3 * 365), "HRES", drop = FALSE]
 #' y <- rain[1:(3 * 365), "obs"]
-#' 
+#'
 #' fit <- idr(y = y, X = X)
 #'
 #' ## Compute mean absolute error of the median postprocessed forecast using
 #' ## data of the next 2 years (out-of-sample predictions) and compare to raw
 #' ## HRES forecast
-#' 
+#'
 #' data <- rain[(3 * 365 + 1):(5 * 365), "HRES", drop = FALSE]
 #' obs <- rain[(3 * 365 + 1):(5 * 365), "obs"]
-#' 
+#'
 #' predictions <- predict(fit, data = data)
 #' idrMAE <- mean(qscore(predictions, 0.5, obs))
 #' rawMAE <- mean(qscore(data, 0.5, obs))
-#' 
+#'
 #' c("idr" = idrMAE, "raw" = rawMAE)
 qscore <- function(predictions, quantiles, y) {
-  if (!is.vector(y, "numeric")) 
+  if (!is.vector(y, "numeric")) {
     stop("y must be a numeric vector")
+  }
+  if (!is.vector(quantiles)) {
+    quantiles <- c(quantiles)
+  }
   predicted <- qpred(predictions, quantiles)
-  if (!(lY <- length(y)) %in% c(1, nrow(predicted))) 
+  if (!length(y) %in% c(1, nrow(predicted))) {
     stop("y must have length 1 or the same length as the predictions")
-  qsVals <- sweep(x = predicted, STATS = y, MARGIN = 1)
+  }
+  qsVals <- sweep(
+    x = predicted,
+    MARGIN = 1,
+    STATS = y
+  )
   2 * qsVals * sweep(qsVals > 0, MARGIN = 2, STATS = quantiles)
 }
 
@@ -264,9 +294,9 @@ qscore <- function(predictions, quantiles, y) {
 #'   all predictions.
 #'
 #' @details The Brier score for the event of exceeding a given threshold
-#' \emph{z} is defined as \deqn{ (1\{y > z\} - P(y > z))^2 } where \emph{y} is the
-#' observation and \emph{P(y > z)} the forecast probability for exceeding the
-#' threshold \code{z}.
+#' \emph{z} is defined as \deqn{ (1\{y > z\} - P(y > z))^2 } where \emph{y} is
+#' the observation and \emph{P(y > z)} the forecast probability for exceeding
+#' the threshold \code{z}.
 #'
 #' @return A matrix of the Brier scores for the desired thresholds, one column
 #' per threshold.
@@ -300,16 +330,21 @@ qscore <- function(predictions, quantiles, y) {
 #'
 #' mean(score)
 bscore <- function(predictions, thresholds, y) {
-    
   # Check input
-  if (!is.vector(y, "numeric")) 
+  if (!is.vector(y, "numeric")) {
     stop("obs must be a numeric vector")
+  }
   predicted <- cdf(predictions, thresholds)
-  if (!(lY <- length(y)) %in% c(1, nrow(predicted))) 
+  if (!(lY <- length(y)) %in% c(1, nrow(predicted))) {
     stop("y must have length 1 or the same length as the predictions")
-  
+  }
+
   if (lY == 1) {
-    bsVals <- sweep(predicted, MARGIN = 2, STATS = (y <= thresholds))
+    bsVals <- sweep(
+      x = predicted,
+      MARGIN = 2,
+      STATS = (y <= thresholds)
+    )
   } else {
     bsVals <- predicted - outer(y, thresholds, "<=")
   }
@@ -319,13 +354,13 @@ bscore <- function(predictions, thresholds, y) {
 #' Continuous ranked probability score (CRPS)
 #'
 #' @description Computes the CRPS of IDR or raw forecasts.
-#' 
+#'
 #' @usage crps(predictions, y)
 #'
 #' @param predictions either an object of class \code{idr} (output of
-#'   \code{\link{predict.idrfit}}), or a \code{data.frame} of numeric variables. In
-#'   the latter case, the CRPS is computed using the empirical distribution of
-#'   the variables in \code{predictions}.
+#'   \code{\link{predict.idrfit}}), or a \code{data.frame} of numeric variables.
+#'   In the latter case, the CRPS is computed using the empirical distribution
+#'   of the variables in \code{predictions}.
 #' @param y a numeric vector of obervations of the same length as the number of
 #'   predictions, or of length 1. In the latter case, \code{y} will be used for
 #'   all predictions.
@@ -366,56 +401,84 @@ bscore <- function(predictions, thresholds, y) {
 #' predictions <- predict(fit, data = data)
 #' idrCrps <- crps(predictions, y = obs)
 #'
-#' ## Compare this to CRPS of the raw ensemble of all forecasts (high resolution,
-#' ## control and 50 perturbed ensemble forecasts)
+#' ## Compare this to CRPS of the raw ensemble of all forecasts (high
+#' ## resolution, control and 50 perturbed ensemble forecasts)
 #'
 #' rawData <- rain[(3 * 365 + 1):(5 * 365), c("HRES", "CTR", paste0("P", 1:50))]
 #' rawCrps <- crps(rawData, y = obs)
 #'
 #' c("idr_HRES" = mean(idrCrps), "raw_all" = mean(rawCrps))
 crps <- function(predictions, y) {
-    UseMethod("crps")
+  UseMethod("crps")
 }
 
 #' crps method for class 'irdpred'
-#' 
+#'
 #' @method crps idr
 #' @rdname crps
 #' @export
 crps.idr <- function(predictions, y) {
-    
   # Check input
-  if (!is.vector(y, "numeric")) 
+  if (!is.vector(y, "numeric")) {
     stop("obs must be a numeric vector")
-  if (length(y) != 1 && length(y) != length(predictions))
+  }
+  if (length(y) != 1 && length(y) != nrow(predictions$cdf)) {
     stop("y must have length 1 or the same length as the predictions")
-    
-  x <- lapply(predictions, function(p) p$points)
-  p <- lapply(predictions, function(p) p$cdf)
-  w <- lapply(p, function(x) c(x[1], diff(x)))
-  
-  crps0 <- function(y, p, w, x) 2 * sum(w * ((y < x) - p + 0.5 * w) * (x - y))
-  mapply(crps0, y = y, p, w = w, x = x)
+  }
+
+  p <- predictions$points
+  cdfs <- predictions$cdf
+  n <- nrow(cdfs)
+  # Row-wise jump weights. Computed with shape-stable column arithmetic:
+  # apply(cdfs, 1, diff) would collapse to a vector when ncol(cdfs) == 2 and
+  # to numeric(0) when ncol(cdfs) == 1.
+  w <- cbind(
+    cdfs[, 1],
+    cdfs[, -1, drop = FALSE] - cdfs[, -ncol(cdfs), drop = FALSE]
+  )
+  y <- rep_len(y, n)
+
+  vapply(
+    seq_len(n),
+    function(i) {
+      2 * sum(w[i, ] * ((y[i] < p) - cdfs[i, ] + 0.5 * w[i, ]) * (p - y[i]))
+    },
+    numeric(1)
+  )
 }
 
 #' crps method for class 'data.frame'
-#' 
+#'
 #' @method crps data.frame
 #' @rdname crps
 #' @export
 crps.data.frame <- function(predictions, y) {
   # Check input
-  if (!is.vector(y, "numeric")) 
+  if (!is.vector(y, "numeric")) {
     stop("obs must be a numeric vector")
+  }
   n <- nrow(predictions)
-  if (length(y) != 1 && length(y) != n) 
+  if (length(y) != 1 && length(y) != n) {
     stop("y must have length 1 or the same length as the predictions")
-  
+  }
+  if (!all(sapply(predictions, is.numeric))) {
+    stop("'predictions' contains non-numeric variables")
+  }
+  if (anyNA(predictions)) {
+    stop("'predictions' must not contain NAs")
+  }
+
   x <- lapply(split(data.matrix(predictions), seq_len(n)), sort)
   m <- ncol(predictions)
   a <- seq.int(0.5 / m, 1 - 0.5 / m, length.out = m)
-  crps0 <- function(y, x, a) 2 / m * sum(((y < x) - a) * (x - y))
-  mapply(crps0, y = y, x = x, MoreArgs = list(a = a))
+  crps0 <- function(y, x, a) {
+    2 / m * sum(((y < x) - a) * (x - y))
+  }
+  mapply(crps0,
+    y = y,
+    x = x,
+    MoreArgs = list(a = a)
+  )
 }
 
 
@@ -423,17 +486,17 @@ crps.data.frame <- function(predictions, y) {
 #'
 #' @description Computes the probability integral transform (PIT) of IDR or raw
 #'   forecasts.
-#' 
+#'
 #' @usage pit(predictions, y, randomize = TRUE, seed = NULL)
 #'
 #' @param predictions either an object of class \code{idr} (output of
-#'   \code{\link{predict.idrfit}}), or a \code{data.frame} of numeric variables. In
-#'   the latter case, the PIT is computed using the empirical distribution of
+#'   \code{\link{predict.idrfit}}), or a \code{data.frame} of numeric variables.
+#'   In the latter case, the PIT is computed using the empirical distribution of
 #'   the variables in \code{predictions}.
 #' @param y a numeric vector of obervations of the same length as the number of
 #'   predictions.
-#' @param randomize PIT values should be randomized at discontinuity points of the
-#'   predictive CDF (e.g. at zero for precipitation forecasts). Set \code{
+#' @param randomize PIT values should be randomized at discontinuity points of
+#'   the predictive CDF (e.g. at zero for precipitation forecasts). Set \code{
 #'   randomize = TRUE} to randomize.
 #' @param seed argument to \code{set.seed} for random number generation (if
 #'   \code{randomize} is \code{TRUE}).
@@ -447,7 +510,7 @@ crps.data.frame <- function(predictions, y) {
 #' Gneiting, T., Balabdaoui, F. and Raftery, A. E. (2007), 'Probabilistic
 #' forecasts, calibration and sharpness', Journal of the Royal Statistical
 #' Society: Series B (Statistical Methodology) 69(2), 243-268.
-#' 
+#'
 #' @export
 #'
 #' @importFrom stats runif
@@ -474,122 +537,160 @@ crps.data.frame <- function(predictions, y) {
 #' rawData <- rain[(4 * 365 + 1):(8 * 365), c("HRES", "CTR", paste0("P", 1:50))]
 #' rawPit <- pit(rawData, obs, seed = 123)
 #'
-#' hist(idrPit, xlab = "Probability Integral Transform",
-#'   ylab = "Density", freq = FALSE, main = "Postprocessed HRES")
-#' hist(rawPit, xlab = "Probability Integral Transform",
-#'   ylab = "Density", freq = FALSE, main = "Raw ensemble")
-pit <- function(predictions, y, randomize = TRUE, seed = NULL) {
-    UseMethod("pit")
+#' hist(idrPit,
+#'   xlab = "Probability Integral Transform",
+#'   ylab = "Density", freq = FALSE, main = "Postprocessed HRES"
+#' )
+#' hist(rawPit,
+#'   xlab = "Probability Integral Transform",
+#'   ylab = "Density", freq = FALSE, main = "Raw ensemble"
+#' )
+pit <- function(predictions,
+                y,
+                randomize = TRUE,
+                seed = NULL) {
+  UseMethod("pit")
 }
 
 
 #' pit method for class 'idr'
-#' 
+#'
 #' @method pit idr
 #' @rdname pit
 #' @importFrom stats stepfun
 #' @export
-pit.idr <- function(predictions, y, randomize = TRUE, seed = NULL) {
-  
+pit.idr <- function(predictions,
+                    y,
+                    randomize = TRUE,
+                    seed = NULL) {
   # Check input
-  if (!is.vector(y, "numeric")) 
+  if (!is.vector(y, "numeric")) {
     stop("'y' must be a numeric vector")
-  if (length(y) != length(predictions)) 
-    stop("'y' must have the same length as the predictions")
-    
-  pit0 <- function(data, y) {
-    # Evaluated CDF (stepfun)
-    stats::stepfun(x = data$points, y = c(0, data$cdf))(y)
   }
-  pitVals <- mapply(pit0, data = predictions, y = y)
+  if (length(y) != nrow(predictions$cdf)) {
+    stop("'y' must have the same length as the predictions")
+  }
+
+  fitted_thresholds <- predictions$points
+  pit0 <- function(cdf, y) {
+    # Evaluated CDF (stepfun)
+    stats::stepfun(x = fitted_thresholds, y = c(0, cdf))(y)
+  }
+  cdfs <- predictions$cdf
+  pitVals <- vapply(
+    seq_len(nrow(cdfs)),
+    function(i) pit0(cdfs[i, ], y[i]),
+    numeric(1)
+  )
 
   if (randomize) {
-    # Randomization: Find small epsilon to compute left limit of CDF
-    sel <- sapply(predictions, nrow) > 1
-    if (!any(sel)) {
-      eps <- 1
-    } else {
-      eps <- min(sapply(predictions[sel], function(prd) min(diff(prd$points))))
+    # Left limits F(y-): with right = TRUE the stepfun is left-continuous, so
+    # it returns the value just before the jump when y is exactly at a jump
+    # point and F(y) everywhere else. The PIT is then only randomized at
+    # actual discontinuity points of the predictive CDF.
+    lower0 <- function(cdf, y) {
+      stats::stepfun(x = fitted_thresholds, y = c(0, cdf), right = TRUE)(y)
     }
-    lowerPitVals <- mapply(pit0, data = predictions, y = y - eps / 2)
-    if (!is.null(seed)) 
+    lowerPitVals <- vapply(
+      seq_len(nrow(cdfs)),
+      function(i) lower0(cdfs[i, ], y[i]),
+      numeric(1)
+    )
+
+    if (!is.null(seed)) {
       set.seed(seed)
-    sel <- lowerPitVals < pitVals
-    if (any(sel)) {
-      pitVals[sel] <- stats::runif(sum(sel), min = lowerPitVals[sel],
-        max = pitVals[sel])
     }
+
+    idx <- which(lowerPitVals < pitVals)
+    pitVals[idx] <- stats::runif(length(idx),
+      min = lowerPitVals[idx],
+      max = pitVals[idx]
+    )
   }
+
   pitVals
 }
 
 #' pit method for class 'data.frame'
-#' 
+#'
 #' @method pit data.frame
 #' @rdname pit
 #' @importFrom stats ecdf
 #' @export
-pit.data.frame <- function(predictions, y, randomize = TRUE, seed = NULL) {
-  
-  # Check input  
-  if (!is.vector(y, "numeric")) 
+pit.data.frame <- function(predictions,
+                           y,
+                           randomize = TRUE,
+                           seed = NULL) {
+  # Check input
+  if (!is.vector(y, "numeric")) {
     stop("'y' must be a numeric vector")
+  }
   n <- nrow(predictions)
-  if (length(y) != n) 
+  if (length(y) != n) {
     stop("'y' must have the same length as the predictions")
-  if (!all(sapply(predictions, is.numeric)))
-      stop("'predictions' contains non-numeric variables")
-  
-  pit0 <- function(data, y) stats::ecdf(data)(y)
+  }
+  if (!all(sapply(predictions, is.numeric))) {
+    stop("'predictions' contains non-numeric variables")
+  }
+  if (anyNA(predictions)) {
+    stop("'predictions' must not contain NAs")
+  }
+
+  pit0 <- function(data, y) {
+    stats::ecdf(data)(y)
+  }
   pred <- unname(split(data.matrix(predictions), seq_len(n)))
-    # Update split(data.matrix(...)) to asplit
+  # Update split(data.matrix(...)) to asplit
   pitVals <- mapply(pit0, data = pred, y = y)
   if (randomize) {
-    # Randomization: Find small epsilon to compute left limit of CDF
-    eps <- apply(predictions, 1, stats::dist, method = "manhattan")
-    eps <- min(c(eps[eps > 0], 1))
-    lowerPitVals <- mapply(pit0, data = pred, y = y - eps / 2)
-    if (!is.null(seed)) 
+    # Exact left limits F(y-) of the empirical CDF, so the PIT is only
+    # randomized when y is at an actual jump (= a forecast value).
+    lower0 <- function(data, y) {
+      mean(data < y)
+    }
+    lowerPitVals <- mapply(lower0, data = pred, y = y)
+    if (!is.null(seed)) {
       set.seed(seed)
+    }
     sel <- lowerPitVals < pitVals
     if (any(sel)) {
-      pitVals[sel] <- stats::runif(sum(sel), min = lowerPitVals[sel],
-        max = pitVals[sel])
+      pitVals[sel] <- stats::runif(
+        sum(sel),
+        min = lowerPitVals[sel],
+        max = pitVals[sel]
+      )
     }
   }
   pitVals
 }
 
 #' Plot IDR predictions
-#' 
+#'
 #' @description Plot an IDR predictive CDF.
-#' 
+#'
 #' @method plot idr
-#' 
+#'
 #' @param x object of class \code{idr} (output of
 #'   \code{\link{predict.idrfit}}).
-#' @param index index of the prediction in \code{x} for which a plot is desired.
-#' @param bounds whether the bounds should be plotted or not (see
-#'   \code{\link{predict.idrfit}} for details about the meaning of the bounds).
+#' @param index single index of the prediction in \code{x} for which a plot is
+#'   desired.
 #' @param col.cdf color of the predictive CDF.
-#' @param col.bounds color of the bounds.
 #' @param lty.cdf linetype of the predictive CDF.
-#' @param lty.bounds linetype of the CDF bounds.
 #' @param main main title.
 #' @param xlab label for x axis.
 #' @param ylab label for y axis.
 #' @param ... further arguments to \code{\link{plot.stepfun}} or
-#'   \code{\link{plot}}. 
-#'   
+#'   \code{\link{plot}}.
+#'
 #' @return
-#' The data based on which the plot is drawn (returned invisible).
-#' 
+#' The plotted CDF values (returned invisible).
+#'
 #' @seealso \code{\link{predict.idrfit}}
-#' 
+#'
 #' @export
 #' @importFrom stats stepfun
 #' @importFrom graphics plot
-#'  
+#'
 #' @examples
 #' data("rain")
 #' require("graphics")
@@ -598,35 +699,43 @@ pit.data.frame <- function(predictions, y, randomize = TRUE, seed = NULL) {
 #'
 #' X <- rain[1:(2 * 365), c("HRES", "CTR"), drop = FALSE]
 #' y <- rain[1:(2 * 365), "obs"]
-#' 
+#'
 #' ## Fit IDR and plot the predictive CDF when the HRES forecast is 1 mm and
 #' ## CTR is 0 mm
-#' 
+#'
 #' fit <- idr(y = y, X = X)
 #' pred <- predict(fit, data = data.frame(HRES = 1, CTR = 0))
 #' plot(pred)
-plot.idr <- function(x, index = 1, bounds = TRUE, col.cdf = "black",
-   col.bounds = "blue", lty.cdf = 1, lty.bounds = 3, xlab = "Threshold",
-   ylab = "CDF", main = "IDR predictive CDF", ...) {
-  pred <- x[[index]]
-  graphics::plot(stepfun(x = pred$points, y = c(0, pred$cdf)), xlab = xlab,
-    ylab = ylab, do.points = FALSE, col = col.cdf, lty = lty.cdf,
-    main = main, ...)
-  graphics::abline(h = c(0, 1), col = "gray", lty = 3)
-  if (bounds && !is.null(pred$upper)) {
-    if (any(pred$lower > 0)) {
-      graphics::plot(stats::stepfun(x = pred$points, y = c(0, pred$lower)),
-        add = TRUE, col = col.bounds, lty = lty.bounds, do.points = FALSE)
-    } else {
-      graphics::abline(h = 0, col = col.bounds, lty = lty.bounds)
-    }
-    
-    if (any(pred$upper < 1)) {
-      graphics::plot(stats::stepfun(x = pred$points, y = c(0, pred$upper)),
-        add = TRUE, col = col.bounds, lty = lty.bounds, do.points = FALSE)
-    } else {
-      graphics::abline(h = 1, col = col.bounds, lty = lty.bounds)
-    }
+plot.idr <- function(x,
+                     index = 1,
+                     col.cdf = "black",
+                     lty.cdf = 1,
+                     xlab = "Threshold",
+                     ylab = "CDF",
+                     main = "IDR predictive CDF",
+                     ...) {
+  if (!is.numeric(index) || length(index) != 1 || is.na(index) ||
+        index < 1 || index > nrow(x$cdf)) {
+    stop("'index' must be a single index of a prediction in 'x'")
   }
-  invisible(pred)
+  cdf <- x$cdf[index, ]
+
+  graphics::plot(
+    stepfun(x = x$points, y = c(0, cdf)),
+    xlab = xlab,
+    ylab = ylab,
+    do.points = FALSE,
+    col = col.cdf,
+    lty = lty.cdf,
+    main = main,
+    ...
+  )
+
+  graphics::abline(
+    h = c(0, 1),
+    col = "gray",
+    lty = 3
+  )
+
+  invisible(cdf)
 }

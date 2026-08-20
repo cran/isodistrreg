@@ -29,9 +29,9 @@ given thresholds.
 }
 \details{
 The Brier score for the event of exceeding a given threshold
-\emph{z} is defined as \deqn{ (1\{y > z\} - P(y > z))^2 } where \emph{y} is the
-observation and \emph{P(y > z)} the forecast probability for exceeding the
-threshold \code{z}.
+\emph{z} is defined as \deqn{ (1\{y > z\} - P(y > z))^2 } where \emph{y} is
+the observation and \emph{P(y > z)} the forecast probability for exceeding
+the threshold \code{z}.
 }
 \examples{
 data("rain")

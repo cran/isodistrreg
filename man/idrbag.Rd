@@ -4,16 +4,31 @@
 \alias{idrbag}
 \title{Compute IDR predictions with (su)bagging}
 \usage{
-idrbag(y, X, groups = setNames(rep(1, ncol(X)), colnames(X)), orders =
-  c("comp" = 1), stoch = "sd", pars = osqpSettings(verbose = FALSE, eps_abs =
-  1e-5, eps_rel = 1e-5, max_iter = 10000L), progress = TRUE, newdata, 
-  digits = 3, interpolation = "linear", b, p, replace = FALSE, grid = NULL)
+idrbag(y, X, y_observed = NULL, weights = NULL, decreasing = FALSE,
+  groups = setNames(rep(1, ncol(X)), colnames(X)), orders = c("comp" = 1),
+  stoch = "sd", pars = list(verbose = FALSE, eps_abs = 1e-5,
+  eps_rel = 1e-5, max_iter = 10000L), n_jobs = 1, progress = TRUE, newdata,
+  digits = NULL, interpolation = "linear", b, p, replace = FALSE,
+  grid = NULL, seed = NULL)
 }
 \arguments{
 \item{y}{numeric vector (the response variable).}
 
 \item{X}{data frame of numeric or ordered factor variables (the regression
 covariates).}
+
+\item{y_observed}{vector of indicators (TRUE or 1 for observed, FALSE or 0
+for right-censored). At least one observation must be uncensored. Default
+is all observed (\code{rep(TRUE, length(y))}).}
+
+\item{weights}{vector of finite, non-negative weights (same length as y),
+at least one of which must be positive; observations with zero weight are
+dropped from the fit. Default is all weights equal to one. Weights are
+processed in single precision; it is up to the caller to avoid extreme
+imbalance (as a rule of thumb, no weight below ~1e-7 of the total weight).}
+
+\item{decreasing}{boolean indicating whether \code{y} decreases with \code{X}
+(by default, it increases with \code{X}).}
 
 \item{groups}{named vector of length \code{ncol(X)} denoting groups of
 variables that are to be ordered with the same order (see 'Details'). Only
@@ -34,23 +49,31 @@ variables, but not with ordered factors.}
 hazard rate order (experimental).}
 
 \item{pars}{parameters for quadratic programming optimization (only relevant
-if \code{X} has more than one column), set using
-\code{\link[osqp]{osqpSettings}}.}
+if \code{X} has more than one column), a list with options "verbose" T / F
+(verbosity of solver), "eps_abs" positive float, "eps_rel" positive float,
+"max_iter" positive integer.}
 
-\item{progress}{display progressbar (\code{TRUE}, \code{FALSE} or \code{1},
-\code{0})?}
+\item{n_jobs}{number of worker threads used to fit the individual subsamples
+in parallel. Only relevant when (su)bagging is active. Default is \code{1}
+(serial execution).}
+
+\item{progress}{display a progress bar while fitting (\code{TRUE},
+\code{FALSE} or \code{1}, \code{0}). Default is \code{TRUE}; the bar is
+written to stderr and is best viewed in an interactive R session.}
 
 \item{newdata}{\code{data.frame} containing variables with which to
 predict. Ordered factor variables are converted to numeric for computation,
 so ensure that the factor levels are identical in \code{newdata} and in
 \code{X}.}
 
-\item{digits}{number of decimal places for the predictive CDF.}
+\item{digits}{removed functionality, parameter kept for backwards
+compatibility but ignored with warning: number of decimal places for the
+predictive CDF, useful to keep the solution small across covariates.}
 
-\item{interpolation}{interpolation method for univariate data. Default is 
-\code{"linear"}. Any other argument will select midpoint interpolation (see 
-'Details' in \code{\link{predict.idrfit}}). Has no effect for multivariate
-IDR.}
+\item{interpolation}{interpolation method for univariate data, ignored at
+this time (a warning is issued once per session if a value other than
+\code{"linear"} is supplied). Only linear is supported for single variate,
+multivariate uses midpoint.}
 
 \item{b}{number of (su)bagging samples.}
 
@@ -61,6 +84,9 @@ IDR.}
 
 \item{grid}{grid on which the predictive CDFs are evaluated. Default are
 the unique values of \code{y}.}
+
+\item{seed}{integer seed for the random number generator. Only relevant
+when (su)bagging is active.}
 }
 \value{
 A list of predictions, see \code{\link{predict.idrfit}}.
