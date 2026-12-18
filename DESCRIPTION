@@ -1,8 +1,8 @@
 Package: isodistrreg
 Type: Package
 Title: Isotonic Distributional Regression (IDR)
-Version: 0.6.0
-Date: 2026-08-20
+Version: 0.6.1
+Date: 2026-12-17
 Authors@R: 
   c(person(
         "Bram",
@@ -40,13 +40,13 @@ Config/testthat/edition: 3
 Config/rextendr/version: 0.5.0
 Config/roxygen2/version: 8.1.0
 Config/build/bootstrap: TRUE
-SystemRequirements: Cargo (Rust's package manager), rustc
+SystemRequirements: Cargo (Rust's package manager), rustc >= 1.91
 NeedsCompilation: yes
-Packaged: 2026-08-21 12:21:08 UTC; runner
+Packaged: 2026-12-17 22:42:51 UTC; runner
 Author: Bram van den Heuvel [aut, cre],
   Alexander Henzi [aut],
   Martin Bladt [aut],
   Johanna Ziegel [ths]
 Maintainer: Bram van den Heuvel <bram.vandenheuvel@stat.math.ethz.ch>
 Repository: CRAN
-Date/Publication: 2026-08-21 14:40:26 UTC
+Date/Publication: 2026-12-18 00:30:31 UTC
